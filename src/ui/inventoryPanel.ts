@@ -1,5 +1,6 @@
 import { MAX_INVENTORY_SIZE } from '../game/engine';
 import type { EquipmentSlot, GameState, Item } from '../game/types';
+import { SLOT_SVG_ICONS } from './icons';
 import type { TooltipController } from './tooltip';
 
 export interface InventoryCallbacks {
@@ -9,11 +10,11 @@ export interface InventoryCallbacks {
   onClose: () => void;
 }
 
-const SLOTS: Array<{ slot: EquipmentSlot; label: string; icon: string }> = [
-  { slot: 'weapon', label: 'Weapon', icon: '⚔' },
-  { slot: 'armor', label: 'Armor', icon: '🛡' },
-  { slot: 'ring', label: 'Ring', icon: '💍' },
-  { slot: 'amulet', label: 'Amulet', icon: '📿' },
+const SLOTS: Array<{ slot: EquipmentSlot; label: string }> = [
+  { slot: 'weapon', label: 'Weapon' },
+  { slot: 'armor', label: 'Armor' },
+  { slot: 'ring', label: 'Ring' },
+  { slot: 'amulet', label: 'Amulet' },
 ];
 
 export class InventoryPanel {
@@ -104,9 +105,9 @@ export class InventoryPanel {
       const item = player.equipment[def.slot];
       const slotEl = document.createElement('button');
       slotEl.type = 'button';
-      slotEl.className = `equip-slot ${item ? `rarity-border-${item.rarity}` : 'empty'}`;
+      slotEl.className = `equip-slot ${item ? `rarity-border-${item.rarity} rarity-glow-${item.rarity}` : 'empty'}`;
       slotEl.innerHTML = `
-        <span class="equip-slot-label">${def.icon} ${def.label}</span>
+        <span class="equip-slot-label">${SLOT_SVG_ICONS[def.slot]}<span>${def.label}</span></span>
         <span class="equip-item-name ${item ? `rarity-text-${item.rarity}` : ''}">
           ${item ? item.name : 'Empty'}
         </span>
@@ -151,12 +152,12 @@ export class InventoryPanel {
       const item: Item | undefined = player.inventory[i];
       const cell = document.createElement('button');
       cell.type = 'button';
-      cell.className = `inv-cell ${item ? `rarity-border-${item.rarity}` : 'empty'}`;
+      cell.className = `inv-cell ${item ? `rarity-border-${item.rarity} rarity-glow-${item.rarity}` : 'empty'}`;
 
       if (item) {
-        const icon = SLOTS.find((x) => x.slot === item.slot)?.icon ?? '◆';
+        const iconSvg = SLOT_SVG_ICONS[item.slot];
         cell.innerHTML = `
-          <span class="inv-icon">${icon}</span>
+          <span class="inv-icon">${iconSvg}</span>
           <span class="inv-mini-name rarity-text-${item.rarity}">${item.name}</span>
         `;
         cell.addEventListener('click', () => {

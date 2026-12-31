@@ -105,6 +105,9 @@ export interface Enemy {
   y: number;
   vx: number;
   vy: number;
+  knockbackVx: number;
+  knockbackVy: number;
+  walkPhase: number;
   radius: number;
   life: number;
   maxLife: number;
@@ -140,7 +143,14 @@ export interface Projectile {
 
 export interface VisualEffect {
   id: string;
-  kind: 'cleave' | 'explosion' | 'frostNova' | 'dashTrail' | 'levelUp' | 'flask';
+  kind:
+    | 'cleave'
+    | 'explosion'
+    | 'frostNova'
+    | 'dashTrail'
+    | 'levelUp'
+    | 'flask'
+    | 'deathBurst';
   x: number;
   y: number;
   angle: number;
@@ -148,6 +158,40 @@ export interface VisualEffect {
   elapsed: number;
   duration: number;
   color: string;
+}
+
+export type GroundDecalKind = 'blood' | 'scorch' | 'frost';
+
+export interface GroundDecal {
+  id: string;
+  kind: GroundDecalKind;
+  x: number;
+  y: number;
+  radius: number;
+  rotation: number;
+  seed: number;
+  elapsed: number;
+  duration: number;
+}
+
+export type SoundEvent =
+  | { kind: 'cleave' }
+  | { kind: 'fireballCast' }
+  | { kind: 'fireballExplode'; isCrit: boolean }
+  | { kind: 'frostNova' }
+  | { kind: 'flameDash' }
+  | { kind: 'enemyHit' }
+  | { kind: 'enemyCrit' }
+  | { kind: 'enemyKill'; isElite: boolean }
+  | { kind: 'lootDrop'; rarity: ItemRarity }
+  | { kind: 'levelUp' }
+  | { kind: 'flask' }
+  | { kind: 'uiClick' };
+
+export interface BufferedSkill {
+  skillId: SkillId;
+  targetWorld: Vec2;
+  timer: number;
 }
 
 export interface Particle {
@@ -159,6 +203,8 @@ export interface Particle {
   elapsed: number;
   duration: number;
   color: string;
+  shape?: 'circle' | 'spark' | 'shard' | 'smoke';
+  drag?: number;
 }
 
 export interface FloatingText {
@@ -220,6 +266,10 @@ export interface PlayerState {
   y: number;
   vx: number;
   vy: number;
+  walkPhase: number;
+  attackAnimTimer: number;
+  attackAnimDuration: number;
+  attackAnimKind: 'cleave' | 'cast' | 'dash' | null;
   radius: number;
   facing: number;
   life: number;
@@ -233,6 +283,7 @@ export interface PlayerState {
   inventory: Item[];
   stats: CharacterStats;
   skillCooldowns: Record<SkillId, number>;
+  bufferedSkill: BufferedSkill | null;
   lifeFlask: FlaskState;
   manaFlask: FlaskState;
   hitFlashTimer: number;
@@ -245,6 +296,7 @@ export interface PlayerState {
 export interface GameState {
   time: number;
   paused: boolean;
+  hitstopTimer: number;
   wave: number;
   waveState: 'active' | 'intermission';
   waveTimer: number;
@@ -259,9 +311,11 @@ export interface GameState {
   enemies: Enemy[];
   projectiles: Projectile[];
   effects: VisualEffect[];
+  decals: GroundDecal[];
   particles: Particle[];
   floatingTexts: FloatingText[];
   groundLoot: GroundLoot[];
+  soundEvents: SoundEvent[];
   hoveredEnemyId: string | null;
   hoveredLootId: string | null;
   world: WorldMap;

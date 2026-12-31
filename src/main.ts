@@ -1,8 +1,10 @@
 import './style.css';
+import { SoundEngine } from './audio/sfx';
 import {
   allocatePassive,
   castSkill,
   createInitialGameState,
+  drainSoundEvents,
   dropInventoryItem,
   equipItemFromInventory,
   pickupGroundLoot,
@@ -29,6 +31,13 @@ const tooltipRoot = document.getElementById('tooltip-root') as HTMLElement;
 let state: GameState = createInitialGameState();
 const renderer = new CanvasRenderer(canvas);
 const tooltip = new TooltipController(tooltipRoot);
+const sound = new SoundEngine();
+
+const unlockAudioOnce = () => {
+  sound.unlock();
+};
+window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
+window.addEventListener('keydown', unlockAudioOnce, { passive: true });
 
 const pressedKeys = new Set<string>();
 let mouseScreenX = window.innerWidth / 2;
@@ -77,6 +86,14 @@ const hud = new HudView(
       hud.setHelpOpen(next);
       syncPauseState();
     },
+    onToggleMute: () => {
+      const muted = sound.toggleMute();
+      hud.setMuted(muted);
+      if (!muted) {
+        sound.unlock();
+        sound.play({ kind: 'uiClick' });
+      }
+    },
     onRestart: () => {
       state = createInitialGameState();
       inventoryPanel.setOpen(false);
@@ -92,15 +109,21 @@ const inventoryPanel = new InventoryPanel(
   invRoot,
   {
     onEquipItem: (itemId) => {
-      equipItemFromInventory(state, itemId);
+      if (equipItemFromInventory(state, itemId)) {
+        sound.play({ kind: 'uiClick' });
+      }
       inventoryPanel.render(state);
     },
     onUnequipSlot: (slot) => {
-      unequipSlot(state, slot);
+      if (unequipSlot(state, slot)) {
+        sound.play({ kind: 'uiClick' });
+      }
       inventoryPanel.render(state);
     },
     onDropItem: (itemId) => {
-      dropInventoryItem(state, itemId);
+      if (dropInventoryItem(state, itemId)) {
+        sound.play({ kind: 'uiClick' });
+      }
       inventoryPanel.render(state);
     },
     onClose: () => {
@@ -115,11 +138,15 @@ const passiveTreePanel = new PassiveTreePanel(
   ptRoot,
   {
     onAllocate: (nodeId) => {
-      allocatePassive(state, nodeId);
+      if (allocatePassive(state, nodeId)) {
+        sound.play({ kind: 'uiClick' });
+      }
       passiveTreePanel.update(state);
     },
     onRefund: (nodeId) => {
-      refundPassive(state, nodeId);
+      if (refundPassive(state, nodeId)) {
+        sound.play({ kind: 'uiClick' });
+      }
       passiveTreePanel.update(state);
     },
     onClose: () => {
@@ -169,6 +196,16 @@ window.addEventListener('keydown', (e) => {
     if (next) passiveTreePanel.setOpen(false);
     hud.setHelpOpen(next);
     syncPauseState();
+    return;
+  }
+
+  if (code === 'KeyM') {
+    const muted = sound.toggleMute();
+    hud.setMuted(muted);
+    if (!muted) {
+      sound.unlock();
+      sound.play({ kind: 'uiClick' });
+    }
     return;
   }
 
@@ -314,6 +351,7 @@ function frame(now: number): void {
   lastFrameTime = now;
 
   updateGameState(state, dt, buildInputState());
+  sound.playAll(drainSoundEvents(state));
   renderer.render(state);
   hud.update(state);
   inventoryPanel.render(state);
