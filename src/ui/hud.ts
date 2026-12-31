@@ -31,12 +31,16 @@ export class HudView {
   private bossBarEl!: HTMLElement;
   private bossNameEl!: HTMLElement;
   private bossPhaseEl!: HTMLElement;
+  private bossTrailEl!: HTMLElement;
   private bossFillEl!: HTMLElement;
   private bossHpTextEl!: HTMLElement;
+  private bossTrailPct = 100;
+  private lastBossId: string | null = null;
   private targetBarEl!: HTMLElement;
   private targetNameEl!: HTMLElement;
   private targetModsEl!: HTMLElement;
   private targetFillEl!: HTMLElement;
+  private lifeGlobeWrapEl!: HTMLElement;
   private lifeFillEl!: HTMLElement;
   private lifeTextEl!: HTMLElement;
   private manaFillEl!: HTMLElement;
@@ -45,6 +49,10 @@ export class HudView {
   private xpTextEl!: HTMLElement;
   private passiveBadgeEl!: HTMLElement;
   private gemBadgeEl!: HTMLElement;
+  private lifeFlaskBtnEl!: HTMLButtonElement;
+  private manaFlaskBtnEl!: HTMLButtonElement;
+  private lifeFlaskFillEl!: HTMLElement;
+  private manaFlaskFillEl!: HTMLElement;
   private lifeFlaskChargesEl!: HTMLElement;
   private manaFlaskChargesEl!: HTMLElement;
   private muteBtnEl!: HTMLButtonElement;
@@ -96,11 +104,16 @@ export class HudView {
       <div class="hud-top-center">
         <div id="hud-boss-bar" class="boss-bar hidden">
           <div class="boss-bar-header">
-            <span id="hud-boss-name" class="boss-name">Malakor, the Ashen Warden</span>
+            <span class="boss-title-wrap">
+              <span class="boss-sigil">❖</span>
+              <span id="hud-boss-name" class="boss-name">Malakor, the Ashen Warden</span>
+            </span>
             <span id="hud-boss-phase" class="boss-phase">PHASE I</span>
           </div>
           <div class="boss-hp-track">
+            <div id="hud-boss-trail" class="boss-hp-trail"></div>
             <div id="hud-boss-fill" class="boss-hp-fill"></div>
+            <div class="boss-phase-notch" title="Phase II Threshold (50% HP)"></div>
             <div id="hud-boss-hp-text" class="boss-hp-text">520 / 520</div>
           </div>
         </div>
@@ -151,70 +164,75 @@ export class HudView {
       </div>
 
       <div class="hud-bottom">
-        <div class="globe-wrap life-globe-wrap">
-          <div class="globe-frame">
-            <div class="globe life-globe">
-              <div id="life-globe-fill" class="globe-fill life-fill">
-                <div class="globe-wave wave-back"></div>
-                <div class="globe-wave wave-front"></div>
-                <div class="globe-bubbles">
-                  <span class="bubble b1"></span>
-                  <span class="bubble b2"></span>
-                  <span class="bubble b3"></span>
+        <div class="hud-dock">
+          <div id="life-globe-wrap" class="globe-wrap life-globe-wrap">
+            <div class="globe-frame">
+              <div class="globe life-globe">
+                <div id="life-globe-fill" class="globe-fill life-fill">
+                  <div class="globe-wave wave-back"></div>
+                  <div class="globe-wave wave-front"></div>
+                  <div class="globe-bubbles">
+                    <span class="bubble b1"></span>
+                    <span class="bubble b2"></span>
+                    <span class="bubble b3"></span>
+                  </div>
                 </div>
+                <div class="globe-inner-shadow"></div>
+                <div class="globe-gloss"></div>
+                <div id="life-globe-text" class="globe-text">120 / 120</div>
               </div>
-              <div class="globe-inner-shadow"></div>
-              <div class="globe-gloss"></div>
-              <div id="life-globe-text" class="globe-text">120 / 120</div>
+              ${GLOBE_FILIGREE_SVG}
             </div>
-            ${GLOBE_FILIGREE_SVG}
+            <div class="globe-label">LIFE</div>
           </div>
-          <div class="globe-label">LIFE</div>
-        </div>
 
-        <div class="hud-center-console">
-          <div class="action-row">
-            <div class="flask-group">
-              <button id="btn-life-flask" class="flask-btn life-flask" type="button" title="Life Flask (F)">
-                <span class="flask-icon">${FLASK_SVG_ICONS.life}</span>
-                <span id="life-flask-charges" class="flask-charges">3/3</span>
-                <span class="slot-key">F</span>
-              </button>
-              <button id="btn-mana-flask" class="flask-btn mana-flask" type="button" title="Mana Flask (G)">
-                <span class="flask-icon">${FLASK_SVG_ICONS.mana}</span>
-                <span id="mana-flask-charges" class="flask-charges">3/3</span>
-                <span class="slot-key">G</span>
-              </button>
+          <div class="hud-center-console">
+            <div class="action-row">
+              <div class="flask-group">
+                <button id="btn-life-flask" class="flask-btn life-flask" type="button" title="Life Flask (F)">
+                  <span id="life-flask-fill" class="flask-level-fill life-level"></span>
+                  <span class="flask-icon">${FLASK_SVG_ICONS.life}</span>
+                  <span id="life-flask-charges" class="flask-charges">3/3</span>
+                  <span class="slot-key">F</span>
+                </button>
+                <button id="btn-mana-flask" class="flask-btn mana-flask" type="button" title="Mana Flask (G)">
+                  <span id="mana-flask-fill" class="flask-level-fill mana-level"></span>
+                  <span class="flask-icon">${FLASK_SVG_ICONS.mana}</span>
+                  <span id="mana-flask-charges" class="flask-charges">3/3</span>
+                  <span class="slot-key">G</span>
+                </button>
+              </div>
+
+              <div class="skill-bar" id="skill-bar"></div>
             </div>
 
-            <div class="skill-bar" id="skill-bar"></div>
+            <div class="xp-bar-wrap">
+              <div id="xp-bar-fill" class="xp-bar-fill"></div>
+              <div class="xp-bar-notches" aria-hidden="true"></div>
+              <div id="xp-bar-text" class="xp-bar-text">XP 0 / 75</div>
+            </div>
           </div>
 
-          <div class="xp-bar-wrap">
-            <div id="xp-bar-fill" class="xp-bar-fill"></div>
-            <div id="xp-bar-text" class="xp-bar-text">XP 0 / 75</div>
-          </div>
-        </div>
-
-        <div class="globe-wrap mana-globe-wrap">
-          <div class="globe-frame">
-            <div class="globe mana-globe">
-              <div id="mana-globe-fill" class="globe-fill mana-fill">
-                <div class="globe-wave wave-back"></div>
-                <div class="globe-wave wave-front"></div>
-                <div class="globe-bubbles">
-                  <span class="bubble b1"></span>
-                  <span class="bubble b2"></span>
-                  <span class="bubble b3"></span>
+          <div class="globe-wrap mana-globe-wrap">
+            <div class="globe-frame">
+              <div class="globe mana-globe">
+                <div id="mana-globe-fill" class="globe-fill mana-fill">
+                  <div class="globe-wave wave-back"></div>
+                  <div class="globe-wave wave-front"></div>
+                  <div class="globe-bubbles">
+                    <span class="bubble b1"></span>
+                    <span class="bubble b2"></span>
+                    <span class="bubble b3"></span>
+                  </div>
                 </div>
+                <div class="globe-inner-shadow"></div>
+                <div class="globe-gloss"></div>
+                <div id="mana-globe-text" class="globe-text">70 / 70</div>
               </div>
-              <div class="globe-inner-shadow"></div>
-              <div class="globe-gloss"></div>
-              <div id="mana-globe-text" class="globe-text">70 / 70</div>
+              ${GLOBE_FILIGREE_SVG}
             </div>
-            ${GLOBE_FILIGREE_SVG}
+            <div class="globe-label">MANA</div>
           </div>
-          <div class="globe-label">MANA</div>
         </div>
       </div>
 
@@ -232,21 +250,22 @@ export class HudView {
             <h3>Controls &amp; Dungeon Guide</h3>
             <button id="btn-close-help" class="close-btn" type="button">✕</button>
           </div>
-          <ul class="controls-list">
-            <li><strong>WASD / Arrows</strong> — Move Exile smoothly (isometric camera-aligned)</li>
-            <li><strong>Left Click / Hold</strong> — Move, pick up Loot/Gems, activate Shrines/Chests/Portal, or Cleave Enemy</li>
-            <li><strong>Q / 1 / Shift+LMB</strong> — Cleave (Melee Arc, shatters barrels &amp; urns)</li>
-            <li><strong>RMB / 2</strong> — Fireball (Explosive Projectile — link LMP for 3-shot fan or Chain!)</li>
-            <li><strong>E / 3</strong> — Frost Nova (Chilling AoE Ring — link Increased AoE to enlarge!)</li>
-            <li><strong>Space / R / 4</strong> — Flame Dash (Blink + Embers + Invulnerability to dodge Boss telegraphs)</li>
-            <li><strong>F / G</strong> — Drink Life / Mana Flask (Charges refill on kills &amp; Shrines)</li>
-            <li><strong>Z</strong> — Quick-loot nearest ground item or Support Gem</li>
-            <li><strong>Tab</strong> — Toggle Path of Exile translucent Overlay Minimap (Fog of War)</li>
-            <li><strong>K</strong> — Open Skill &amp; Support Gems Linking Panel (3 sockets per skill)</li>
-            <li><strong>I</strong> — Toggle Inventory &amp; Equipment (hover gear for equipped stat comparison)</li>
-            <li><strong>P / T</strong> — Toggle Passive Skill Tree (Pan &amp; Zoom)</li>
-            <li><strong>M</strong> — Toggle Audio Mute</li>
-          </ul>
+          <div class="controls-grid">
+            <div class="ctrl-row"><kbd>WASD / Arrows</kbd><span>Move Exile smoothly (isometric aligned)</span></div>
+            <div class="ctrl-row"><kbd>LMB / Hold</kbd><span>Move, loot, interact, or Cleave enemy</span></div>
+            <div class="ctrl-row"><kbd>Q / 1</kbd><span>Cleave — Melee arc, shatters barrels &amp; urns</span></div>
+            <div class="ctrl-row"><kbd>RMB / 2</kbd><span>Fireball — Explosive projectile (link LMP/Chain)</span></div>
+            <div class="ctrl-row"><kbd>E / 3</kbd><span>Frost Nova — Chilling AoE ring / Interact</span></div>
+            <div class="ctrl-row"><kbd>Space / R / 4</kbd><span>Flame Dash — Blink + invulnerability frames</span></div>
+            <div class="ctrl-row"><kbd>F / G</kbd><span>Drink Life / Mana Flask (refills on kills)</span></div>
+            <div class="ctrl-row"><kbd>Z</kbd><span>Quick-loot nearest ground item or Support Gem</span></div>
+            <div class="ctrl-row"><kbd>Tab</kbd><span>Toggle translucent Overlay Minimap</span></div>
+            <div class="ctrl-row"><kbd>K</kbd><span>Skill &amp; Support Gems Linking Panel</span></div>
+            <div class="ctrl-row"><kbd>I</kbd><span>Inventory &amp; Equipment (hover to compare)</span></div>
+            <div class="ctrl-row"><kbd>P / T</kbd><span>Passive Skill Tree (Pan &amp; Zoom)</span></div>
+            <div class="ctrl-row"><kbd>M</kbd><span>Toggle Audio Mute</span></div>
+            <div class="ctrl-row"><kbd>Esc</kbd><span>Close active panel or overlay</span></div>
+          </div>
         </div>
       </div>
     `;
@@ -259,12 +278,14 @@ export class HudView {
     this.bossBarEl = root.querySelector('#hud-boss-bar')!;
     this.bossNameEl = root.querySelector('#hud-boss-name')!;
     this.bossPhaseEl = root.querySelector('#hud-boss-phase')!;
+    this.bossTrailEl = root.querySelector('#hud-boss-trail')!;
     this.bossFillEl = root.querySelector('#hud-boss-fill')!;
     this.bossHpTextEl = root.querySelector('#hud-boss-hp-text')!;
     this.targetBarEl = root.querySelector('#hud-target-bar')!;
     this.targetNameEl = root.querySelector('#hud-target-name')!;
     this.targetModsEl = root.querySelector('#hud-target-mods')!;
     this.targetFillEl = root.querySelector('#hud-target-fill')!;
+    this.lifeGlobeWrapEl = root.querySelector('#life-globe-wrap')!;
     this.lifeFillEl = root.querySelector('#life-globe-fill')!;
     this.lifeTextEl = root.querySelector('#life-globe-text')!;
     this.manaFillEl = root.querySelector('#mana-globe-fill')!;
@@ -273,6 +294,10 @@ export class HudView {
     this.xpTextEl = root.querySelector('#xp-bar-text')!;
     this.passiveBadgeEl = root.querySelector('#passive-points-badge')!;
     this.gemBadgeEl = root.querySelector('#gem-count-badge')!;
+    this.lifeFlaskBtnEl = root.querySelector('#btn-life-flask')!;
+    this.manaFlaskBtnEl = root.querySelector('#btn-mana-flask')!;
+    this.lifeFlaskFillEl = root.querySelector('#life-flask-fill')!;
+    this.manaFlaskFillEl = root.querySelector('#mana-flask-fill')!;
     this.lifeFlaskChargesEl = root.querySelector('#life-flask-charges')!;
     this.manaFlaskChargesEl = root.querySelector('#mana-flask-charges')!;
     this.muteBtnEl = root.querySelector('#btn-mute')!;
@@ -375,11 +400,12 @@ export class HudView {
       this.buffsEl.innerHTML = '';
     }
 
-    // Life & Mana globes
+    // Life & Mana globes + Low-HP danger pulse
     const lifePct = Math.max(0, Math.min(100, (player.life / Math.max(1, player.stats.maxLife)) * 100));
     const manaPct = Math.max(0, Math.min(100, (player.mana / Math.max(1, player.stats.maxMana)) * 100));
     this.lifeFillEl.style.height = `${lifePct}%`;
     this.lifeTextEl.textContent = `${Math.ceil(player.life)} / ${player.stats.maxLife}`;
+    this.lifeGlobeWrapEl.classList.toggle('is-low-life', lifePct > 0 && lifePct <= 35);
     this.manaFillEl.style.height = `${manaPct}%`;
     this.manaTextEl.textContent = `${Math.floor(player.mana)} / ${player.stats.maxMana}`;
 
@@ -388,9 +414,15 @@ export class HudView {
     this.xpFillEl.style.width = `${xpPct}%`;
     this.xpTextEl.textContent = `Level ${player.level} · XP ${player.xp} / ${player.xpToNext} (${Math.floor(xpPct)}%)`;
 
-    // Flasks
+    // Flasks with visual fill level & empty state
     this.lifeFlaskChargesEl.textContent = `${player.lifeFlask.charges}/${player.lifeFlask.maxCharges}`;
     this.manaFlaskChargesEl.textContent = `${player.manaFlask.charges}/${player.manaFlask.maxCharges}`;
+    const lifeFlaskPct = (player.lifeFlask.charges / Math.max(1, player.lifeFlask.maxCharges)) * 100;
+    const manaFlaskPct = (player.manaFlask.charges / Math.max(1, player.manaFlask.maxCharges)) * 100;
+    this.lifeFlaskFillEl.style.height = `${lifeFlaskPct}%`;
+    this.manaFlaskFillEl.style.height = `${manaFlaskPct}%`;
+    this.lifeFlaskBtnEl.classList.toggle('is-empty', player.lifeFlask.charges <= 0);
+    this.manaFlaskBtnEl.classList.toggle('is-empty', player.manaFlask.charges <= 0);
 
     // Passive & Gem badges
     if (player.passivePoints > 0) {
@@ -401,13 +433,14 @@ export class HudView {
     }
     this.gemBadgeEl.textContent = `${player.supportGems.length}`;
 
-    // Skill cooldowns, effective mana cost, and linked Support Gem pips
+    // Skill cooldowns (radial conic sweep + crisp readout), effective mana cost, and linked Support Gem pips
     for (const skillId of SKILL_ORDER) {
       const eff = getEffectiveSkill(state, skillId);
       const ui = this.skillEls[skillId];
       const cd = player.skillCooldowns[skillId];
       const noMana = player.mana < eff.manaCost;
       ui.btn.classList.toggle('insufficient-mana', noMana);
+      ui.btn.classList.toggle('on-cooldown', cd > 0);
       ui.manaEl.textContent = eff.manaCost > 0 ? `${eff.manaCost}` : '';
 
       // Render linked gem pips
@@ -419,16 +452,19 @@ export class HudView {
       }
 
       if (cd > 0) {
-        const pct = Math.min(100, (cd / Math.max(0.05, eff.cooldown)) * 100);
-        ui.cdOverlay.style.height = `${pct}%`;
-        ui.cdText.textContent = `${cd.toFixed(1)}`;
+        const frac = Math.min(1, cd / Math.max(0.05, eff.cooldown));
+        const deg = Math.round(frac * 360);
+        ui.cdOverlay.style.opacity = '1';
+        ui.cdOverlay.style.background = `conic-gradient(rgba(6, 5, 11, 0.84) ${deg}deg, rgba(6, 5, 11, 0.12) ${deg}deg)`;
+        ui.cdText.textContent = cd >= 1 ? `${cd.toFixed(1)}s` : `${cd.toFixed(1)}`;
       } else {
-        ui.cdOverlay.style.height = '0%';
+        ui.cdOverlay.style.opacity = '0';
+        ui.cdOverlay.style.background = 'none';
         ui.cdText.textContent = '';
       }
     }
 
-    // Boss Health Bar
+    // Boss Health Bar with smooth trailing damage bar
     const activeBoss = state.enemies.find((e) => e.isBoss && e.bossAwakened);
     if (activeBoss) {
       this.bossBarEl.classList.remove('hidden');
@@ -437,10 +473,22 @@ export class HudView {
       this.bossPhaseEl.textContent = isP2 ? 'PHASE II — ASHEN FURY' : 'PHASE I';
       this.bossPhaseEl.classList.toggle('phase-two', isP2);
       const pct = Math.max(0, (activeBoss.life / Math.max(1, activeBoss.maxLife)) * 100);
+      if (this.lastBossId !== activeBoss.id) {
+        this.lastBossId = activeBoss.id;
+        this.bossTrailPct = pct;
+      } else if (pct > this.bossTrailPct) {
+        this.bossTrailPct = pct;
+      } else {
+        this.bossTrailPct += (pct - this.bossTrailPct) * 0.08;
+        if (Math.abs(this.bossTrailPct - pct) < 0.15) this.bossTrailPct = pct;
+      }
+      this.bossTrailEl.style.width = `${this.bossTrailPct}%`;
       this.bossFillEl.style.width = `${pct}%`;
       this.bossHpTextEl.textContent = `${Math.max(0, Math.ceil(activeBoss.life))} / ${activeBoss.maxLife}`;
     } else {
       this.bossBarEl.classList.add('hidden');
+      this.lastBossId = null;
+      this.bossTrailPct = 100;
     }
 
     // Wave / Floor / Boss banner

@@ -125,17 +125,27 @@ export const HUD_SVG_ICONS = {
 };
 
 export const GLOBE_FILIGREE_SVG = `
-  <svg class="globe-bezel-svg" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-    <circle cx="60" cy="60" r="54" stroke="#6f5837" stroke-width="4.5"/>
-    <circle cx="60" cy="60" r="51" stroke="#c8a25a" stroke-width="1.2" opacity="0.85"/>
-    <circle cx="60" cy="60" r="57" stroke="#221914" stroke-width="1.8"/>
-    <path d="M60 2 L64 9 L60 12 L56 9 Z" fill="#d9b263" stroke="#3d2b14" stroke-width="1"/>
-    <path d="M60 118 L64 111 L60 108 L56 111 Z" fill="#d9b263" stroke="#3d2b14" stroke-width="1"/>
-    <path d="M2 60 L9 56 L12 60 L9 64 Z" fill="#d9b263" stroke="#3d2b14" stroke-width="1"/>
-    <path d="M118 60 L111 56 L108 60 L111 64 Z" fill="#d9b263" stroke="#3d2b14" stroke-width="1"/>
-    <circle cx="22" cy="22" r="2.4" fill="#c79f56" stroke="#2b1e10" stroke-width="1"/>
-    <circle cx="98" cy="22" r="2.4" fill="#c79f56" stroke="#2b1e10" stroke-width="1"/>
-    <circle cx="22" cy="98" r="2.4" fill="#c79f56" stroke="#2b1e10" stroke-width="1"/>
-    <circle cx="98" cy="98" r="2.4" fill="#c79f56" stroke="#2b1e10" stroke-width="1"/>
+  <svg class="globe-bezel-svg" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="bezelGold" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#f2d388"/>
+        <stop offset="35%" stop-color="#9c7a42"/>
+        <stop offset="70%" stop-color="#5e4726"/>
+        <stop offset="100%" stop-color="#c9a258"/>
+      </linearGradient>
+    </defs>
+    <circle cx="64" cy="64" r="59.5" stroke="#181214" stroke-width="3"/>
+    <circle cx="64" cy="64" r="56" stroke="url(#bezelGold)" stroke-width="5.2"/>
+    <circle cx="64" cy="64" r="52.5" stroke="#241b16" stroke-width="1.6"/>
+    <circle cx="64" cy="64" r="50.8" stroke="#e9c878" stroke-width="0.9" opacity="0.72"/>
+    <path d="M64 1 L69 11 L64 15 L59 11 Z" fill="#e8c370" stroke="#2a1d0d" stroke-width="1.1"/>
+    <path d="M64 127 L69 117 L64 113 L59 117 Z" fill="#d9b263" stroke="#2a1d0d" stroke-width="1.1"/>
+    <path d="M1 64 L11 59 L15 64 L11 69 Z" fill="#d9b263" stroke="#2a1d0d" stroke-width="1.1"/>
+    <path d="M127 64 L117 59 L113 64 L117 69 Z" fill="#d9b263" stroke="#2a1d0d" stroke-width="1.1"/>
+    <circle cx="24" cy="24" r="3" fill="#e3bc6b" stroke="#2b1e10" stroke-width="1.1"/>
+    <circle cx="104" cy="24" r="3" fill="#e3bc6b" stroke="#2b1e10" stroke-width="1.1"/>
+    <circle cx="24" cy="104" r="3" fill="#c79f56" stroke="#2b1e10" stroke-width="1.1"/>
+    <circle cx="104" cy="104" r="3" fill="#c79f56" stroke="#2b1e10" stroke-width="1.1"/>
+    <path d="M30 34 A42 42 0 0 1 86 24" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.22"/>
   </svg>
 `;
