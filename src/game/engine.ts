@@ -18,18 +18,58 @@ import type {
   EquipmentMap,
   EquipmentSlot,
   GameState,
+  GroundDecalKind,
   Item,
+  Particle,
   SkillId,
+  SoundEvent,
   Vec2,
 } from './types';
 import { createArenaWorld, pointHitsObstacle, resolveWorldCollision } from './world';
 
 export const MAX_INVENTORY_SIZE = 20;
+export const MAX_GROUND_DECALS = 64;
+export const SKILL_BUFFER_WINDOW = 0.12; // 120ms skill input buffer
 
 let nextEntityUid = 1;
 
 function uid(prefix: string): string {
   return `${prefix}_${nextEntityUid++}`;
+}
+
+export function drainSoundEvents(state: GameState): SoundEvent[] {
+  if (state.soundEvents.length === 0) return [];
+  const events = state.soundEvents.slice();
+  state.soundEvents.length = 0;
+  return events;
+}
+
+export function addGroundDecal(
+  state: GameState,
+  kind: GroundDecalKind,
+  x: number,
+  y: number,
+  radius: number,
+  duration = kind === 'frost' ? 9 : 14
+): void {
+  state.decals.push({
+    id: uid('decal'),
+    kind,
+    x,
+    y,
+    radius,
+    rotation: Math.random() * Math.PI * 2,
+    seed: Math.floor(Math.random() * 10000),
+    elapsed: 0,
+    duration,
+  });
+  if (state.decals.length > MAX_GROUND_DECALS) {
+    state.decals.splice(0, state.decals.length - MAX_GROUND_DECALS);
+  }
+}
+
+export function triggerHitstop(state: GameState, duration: number): void {
+  state.hitstopTimer = Math.min(0.045, Math.max(state.hitstopTimer, duration));
 }
 
 export interface InputState {
@@ -71,6 +111,7 @@ export function createInitialGameState(): GameState {
   const state: GameState = {
     time: 0,
     paused: false,
+    hitstopTimer: 0,
     wave: 1,
     waveState: 'active',
     waveTimer: 0,
@@ -86,6 +127,10 @@ export function createInitialGameState(): GameState {
       y: startY,
       vx: 0,
       vy: 0,
+      walkPhase: 0,
+      attackAnimTimer: 0,
+      attackAnimDuration: 0.24,
+      attackAnimKind: null,
       radius: 17,
       facing: 0,
       life: stats.maxLife,
@@ -104,6 +149,7 @@ export function createInitialGameState(): GameState {
         frostNova: 0,
         flameDash: 0,
       },
+      bufferedSkill: null,
       lifeFlask: {
         charges: 3,
         maxCharges: 3,
@@ -127,9 +173,11 @@ export function createInitialGameState(): GameState {
     enemies: [],
     projectiles: [],
     effects: [],
+    decals: [],
     particles: [],
     floatingTexts: [],
     groundLoot: [],
+    soundEvents: [],
     hoveredEnemyId: null,
     hoveredLootId: null,
     world,
@@ -324,6 +372,7 @@ export function useFlask(state: GameState, kind: 'life' | 'mana'): boolean {
 
   flask.charges -= 1;
   flask.cooldownTimer = flask.cooldown;
+  state.soundEvents.push({ kind: 'flask' });
   return true;
 }
 
@@ -332,11 +381,25 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
   if (player.dead) return false;
 
   const skill = SKILLS[skillId];
-  if (player.skillCooldowns[skillId] > 0) return false;
+  if (player.skillCooldowns[skillId] > 0) {
+    // Buffer the skill input so pressing right before cooldown ends feels ultra-responsive
+    if (player.mana >= skill.manaCost) {
+      player.bufferedSkill = {
+        skillId,
+        targetWorld: { x: targetWorld.x, y: targetWorld.y },
+        timer: SKILL_BUFFER_WINDOW,
+      };
+    }
+    return false;
+  }
 
   if (player.mana < skill.manaCost) {
     addFloatingText(state, player.x, player.y - 30, 'Not Enough Mana', '#66a8ff', 0.9);
     return false;
+  }
+
+  if (player.bufferedSkill?.skillId === skillId) {
+    player.bufferedSkill = null;
   }
 
   const angle = Math.atan2(targetWorld.y - player.y, targetWorld.x - player.x);
@@ -345,6 +408,11 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
   player.skillCooldowns[skillId] = skill.cooldown;
 
   if (skillId === 'cleave') {
+    player.attackAnimKind = 'cleave';
+    player.attackAnimDuration = 0.24;
+    player.attackAnimTimer = 0.24;
+    state.soundEvents.push({ kind: 'cleave' });
+
     state.effects.push({
       id: uid('fx'),
       kind: 'cleave',
@@ -353,7 +421,7 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       angle,
       radius: skill.radius,
       elapsed: 0,
-      duration: 0.22,
+      duration: 0.24,
       color: skill.color,
     });
 
@@ -368,27 +436,42 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
         const diff = Math.abs(normalizeAngle(enemyAngle - angle));
         if (diff <= halfArc || dist < player.radius + enemy.radius + 14) {
           const roll = calculateSkillDamage(player.stats, skill, enemy.armor);
-          damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy);
+          damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 1.15);
           hitAny = true;
         }
       }
     }
     if (hitAny) {
-      state.shakeIntensity = Math.max(state.shakeIntensity, 4.5);
+      state.shakeIntensity = Math.max(state.shakeIntensity, 5.2);
     }
-    spawnParticles(state, player.x + Math.cos(angle) * 42, player.y + Math.sin(angle) * 42, 7, '#f2d394', 110);
+    spawnDirectionalParticles(
+      state,
+      player.x + Math.cos(angle) * 44,
+      player.y + Math.sin(angle) * 44,
+      angle,
+      Math.PI * 0.75,
+      10,
+      '#f7dfa4',
+      150,
+      'spark'
+    );
     return true;
   }
 
   if (skillId === 'fireball') {
+    player.attackAnimKind = 'cast';
+    player.attackAnimDuration = 0.22;
+    player.attackAnimTimer = 0.22;
+    state.soundEvents.push({ kind: 'fireballCast' });
+
     const speed = 560;
     const roll = calculateSkillDamage(player.stats, skill, 0);
     state.projectiles.push({
       id: uid('proj'),
       owner: 'player',
       skillId: 'fireball',
-      x: player.x + Math.cos(angle) * (player.radius + 8),
-      y: player.y + Math.sin(angle) * (player.radius + 8),
+      x: player.x + Math.cos(angle) * (player.radius + 10),
+      y: player.y + Math.sin(angle) * (player.radius + 10),
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
       radius: 9,
@@ -400,11 +483,26 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       color: '#ff7a2b',
       trailColor: '#ffb74d',
     });
-    spawnParticles(state, player.x + Math.cos(angle) * 20, player.y + Math.sin(angle) * 20, 6, '#ff9842', 95);
+    spawnDirectionalParticles(
+      state,
+      player.x + Math.cos(angle) * 22,
+      player.y + Math.sin(angle) * 22,
+      angle,
+      0.8,
+      8,
+      '#ffa24d',
+      130,
+      'spark'
+    );
     return true;
   }
 
   if (skillId === 'frostNova') {
+    player.attackAnimKind = 'cast';
+    player.attackAnimDuration = 0.28;
+    player.attackAnimTimer = 0.28;
+    state.soundEvents.push({ kind: 'frostNova' });
+
     state.effects.push({
       id: uid('fx'),
       kind: 'frostNova',
@@ -413,11 +511,13 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       angle: 0,
       radius: skill.radius,
       elapsed: 0,
-      duration: 0.42,
+      duration: 0.46,
       color: skill.color,
     });
-    state.shakeIntensity = Math.max(state.shakeIntensity, 6);
-    spawnParticles(state, player.x, player.y, 24, '#8de8ff', 220);
+    addGroundDecal(state, 'frost', player.x, player.y, skill.radius * 0.72, 10);
+    state.shakeIntensity = Math.max(state.shakeIntensity, 6.5);
+    spawnParticles(state, player.x, player.y, 26, '#9cecff', 240, 'shard');
+    spawnParticles(state, player.x, player.y, 10, '#d8f6ff', 140, 'circle');
 
     for (const enemy of [...state.enemies]) {
       const dx = enemy.x - player.x;
@@ -426,13 +526,18 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       if (dist <= skill.radius + enemy.radius) {
         const roll = calculateSkillDamage(player.stats, skill, enemy.armor);
         enemy.chillTimer = Math.max(enemy.chillTimer, 2.8);
-        damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy);
+        damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 0.9);
       }
     }
     return true;
   }
 
   if (skillId === 'flameDash') {
+    player.attackAnimKind = 'dash';
+    player.attackAnimDuration = 0.24;
+    player.attackAnimTimer = 0.24;
+    state.soundEvents.push({ kind: 'flameDash' });
+
     const startX = player.x;
     const startY = player.y;
     const distToCursor = Math.hypot(targetWorld.x - startX, targetWorld.y - startY);
@@ -441,6 +546,9 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
     let currX = startX;
     let currY = startY;
 
+    addGroundDecal(state, 'scorch', startX, startY, 26, 11);
+    spawnParticles(state, startX, startY, 10, '#ff8e3c', 135, 'spark');
+
     for (let i = 1; i <= steps; i++) {
       const nextX = startX + Math.cos(angle) * ((dashDist * i) / steps);
       const nextY = startY + Math.sin(angle) * ((dashDist * i) / steps);
@@ -448,7 +556,7 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       currX = resolved.x;
       currY = resolved.y;
       if (i % 3 === 0) {
-        spawnParticles(state, currX, currY, 4, '#ff7d38', 90);
+        spawnParticles(state, currX, currY, 4, '#ff7d38', 95, 'spark');
       }
     }
 
@@ -456,6 +564,8 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
     player.y = currY;
     player.invulnTimer = Math.max(player.invulnTimer, 0.28);
     player.moveTarget = null;
+
+    addGroundDecal(state, 'scorch', currX, currY, 34, 12);
 
     state.effects.push({
       id: uid('fx'),
@@ -465,7 +575,7 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       angle,
       radius: Math.hypot(currX - startX, currY - startY),
       elapsed: 0,
-      duration: 0.35,
+      duration: 0.38,
       color: skill.color,
     });
 
@@ -475,12 +585,13 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       const dy = enemy.y - player.y;
       if (Math.hypot(dx, dy) <= skill.radius + enemy.radius) {
         const roll = calculateSkillDamage(player.stats, skill, enemy.armor);
-        damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy);
+        damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 1.0);
       }
     }
 
-    state.shakeIntensity = Math.max(state.shakeIntensity, 4);
-    spawnParticles(state, player.x, player.y, 14, '#ff9842', 160);
+    state.shakeIntensity = Math.max(state.shakeIntensity, 4.5);
+    spawnParticles(state, player.x, player.y, 16, '#ff9842', 175, 'spark');
+    spawnParticles(state, player.x, player.y, 6, '#3a2d2b', 65, 'smoke');
     return true;
   }
 
@@ -490,6 +601,15 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
 export function updateGameState(state: GameState, rawDt: number, input: InputState): void {
   const dt = Math.min(0.05, Math.max(0, rawDt));
   if (state.paused) return;
+
+  // Brief tactile hitstop freeze-frame on heavy crits / elite kills
+  if (state.hitstopTimer > 0) {
+    state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
+    if (state.shakeIntensity > 0) {
+      state.shakeIntensity = Math.max(0, state.shakeIntensity - dt * 10);
+    }
+    return;
+  }
 
   state.time += dt;
 
@@ -534,6 +654,24 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
   }
   if (player.hitFlashTimer > 0) player.hitFlashTimer = Math.max(0, player.hitFlashTimer - dt);
   if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+  if (player.attackAnimTimer > 0) {
+    player.attackAnimTimer = Math.max(0, player.attackAnimTimer - dt);
+    if (player.attackAnimTimer === 0) {
+      player.attackAnimKind = null;
+    }
+  }
+
+  // Drain skill input buffer if cooldown just finished
+  if (player.bufferedSkill) {
+    player.bufferedSkill.timer -= dt;
+    const buffered = player.bufferedSkill;
+    if (buffered.timer <= 0) {
+      player.bufferedSkill = null;
+    } else if (player.skillCooldowns[buffered.skillId] <= 0) {
+      player.bufferedSkill = null;
+      castSkill(state, buffered.skillId, buffered.targetWorld);
+    }
+  }
 
   // Passive Life & Mana Regeneration
   if (player.life < player.stats.maxLife) {
@@ -590,6 +728,11 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
 
   player.vx = dirX * player.stats.moveSpeed;
   player.vy = dirY * player.stats.moveSpeed;
+
+  const moveMag = Math.hypot(player.vx, player.vy);
+  if (moveMag > 10) {
+    player.walkPhase += dt * (moveMag / 24);
+  }
 
   const nextPos = resolveWorldCollision(
     {
@@ -770,6 +913,9 @@ function spawnWaveEnemy(
     y: spawnY,
     vx: 0,
     vy: 0,
+    knockbackVx: 0,
+    knockbackVy: 0,
+    walkPhase: Math.random() * Math.PI * 2,
     radius,
     life: Math.round(maxLife),
     maxLife: Math.round(maxLife),
@@ -838,10 +984,25 @@ function updateEnemies(state: GameState, dt: number): void {
     enemy.vx = (moveDirX + sepX * 0.8) * enemy.moveSpeed * speedMult;
     enemy.vy = (moveDirY + sepY * 0.8) * enemy.moveSpeed * speedMult;
 
+    const totalVx = enemy.vx + enemy.knockbackVx;
+    const totalVy = enemy.vy + enemy.knockbackVy;
+
+    // Exponentially decay knockback impulse
+    const kbDecay = Math.exp(-14 * dt);
+    enemy.knockbackVx *= kbDecay;
+    enemy.knockbackVy *= kbDecay;
+    if (Math.abs(enemy.knockbackVx) < 4) enemy.knockbackVx = 0;
+    if (Math.abs(enemy.knockbackVy) < 4) enemy.knockbackVy = 0;
+
+    const walkSpeed = Math.hypot(enemy.vx, enemy.vy);
+    if (walkSpeed > 8) {
+      enemy.walkPhase += dt * (walkSpeed / (enemy.kind === 'brute' ? 28 : 20));
+    }
+
     const resolved = resolveWorldCollision(
       {
-        x: enemy.x + enemy.vx * dt,
-        y: enemy.y + enemy.vy * dt,
+        x: enemy.x + totalVx * dt,
+        y: enemy.y + totalVy * dt,
       },
       enemy.radius,
       state.world
@@ -930,6 +1091,7 @@ function updateProjectiles(state: GameState, dt: number): void {
 }
 
 function detonatePlayerProjectile(state: GameState, p: GameState['projectiles'][number]): void {
+  state.soundEvents.push({ kind: 'fireballExplode', isCrit: p.isCrit });
   state.effects.push({
     id: uid('fx'),
     kind: 'explosion',
@@ -938,11 +1100,13 @@ function detonatePlayerProjectile(state: GameState, p: GameState['projectiles'][
     angle: 0,
     radius: p.explosionRadius,
     elapsed: 0,
-    duration: 0.34,
+    duration: 0.4,
     color: '#ff6a2b',
   });
-  spawnParticles(state, p.x, p.y, 18, '#ff8e3c', 190);
-  state.shakeIntensity = Math.max(state.shakeIntensity, p.isCrit ? 7.5 : 5);
+  addGroundDecal(state, 'scorch', p.x, p.y, p.explosionRadius * 0.65, 14);
+  spawnParticles(state, p.x, p.y, 22, '#ff9842', 220, 'spark');
+  spawnParticles(state, p.x, p.y, 10, '#3a2d2b', 80, 'smoke');
+  state.shakeIntensity = Math.max(state.shakeIntensity, p.isCrit ? 8.5 : 5.5);
 
   const fireballSkill = SKILLS.fireball;
   for (const enemy of [...state.enemies]) {
@@ -950,29 +1114,38 @@ function detonatePlayerProjectile(state: GameState, p: GameState['projectiles'][
     const dy = enemy.y - p.y;
     if (Math.hypot(dx, dy) <= p.explosionRadius + enemy.radius) {
       const roll = calculateSkillDamage(state.player.stats, fireballSkill, enemy.armor);
-      damageEnemy(state, enemy, roll.amount, roll.isCrit || p.isCrit, dx, dy);
+      damageEnemy(state, enemy, roll.amount, roll.isCrit || p.isCrit, dx, dy, 1.35);
     }
   }
 }
 
-function damageEnemy(
+export function damageEnemy(
   state: GameState,
   enemy: Enemy,
   amount: number,
   isCrit: boolean,
   dirX: number,
-  dirY: number
+  dirY: number,
+  knockbackScale = 1
 ): void {
   enemy.life -= amount;
   enemy.hitFlashTimer = 0.14;
 
-  // Subtle knockback
+  // Punchy directional knockback impulse + small immediate nudge
   const dist = Math.hypot(dirX, dirY) || 1;
-  const kb = enemy.kind === 'brute' ? 6 : 13;
+  const nx = dirX / dist;
+  const ny = dirY / dist;
+  const weightResist = enemy.kind === 'brute' ? 0.45 : enemy.isElite ? 0.7 : 1.0;
+  const critBoost = isCrit ? 1.35 : 1.0;
+  const impulse = 240 * weightResist * critBoost * knockbackScale;
+  enemy.knockbackVx += nx * impulse;
+  enemy.knockbackVy += ny * impulse;
+
+  const immediateNudge = 6 * weightResist * knockbackScale;
   const knocked = resolveWorldCollision(
     {
-      x: enemy.x + (dirX / dist) * kb,
-      y: enemy.y + (dirY / dist) * kb,
+      x: enemy.x + nx * immediateNudge,
+      y: enemy.y + ny * immediateNudge,
     },
     enemy.radius,
     state.world
@@ -986,12 +1159,31 @@ function damageEnemy(
     enemy.y - enemy.radius - 6,
     isCrit ? `${amount}!` : `${amount}`,
     isCrit ? '#ffd64d' : '#f2ede2',
-    isCrit ? 1.32 : 1.0
+    isCrit ? 1.34 : 1.0
   );
 
-  spawnParticles(state, enemy.x, enemy.y, isCrit ? 10 : 5, isCrit ? '#ffd64d' : '#b83232', 135);
+  // Directional impact sparks / blood spray
+  const hitAngle = Math.atan2(ny, nx);
+  spawnDirectionalParticles(
+    state,
+    enemy.x,
+    enemy.y,
+    hitAngle,
+    1.1,
+    isCrit ? 12 : 6,
+    isCrit ? '#ffd95e' : '#b82a30',
+    isCrit ? 185 : 135,
+    isCrit ? 'spark' : 'circle'
+  );
+  if (Math.random() < (isCrit ? 0.85 : 0.4)) {
+    addGroundDecal(state, 'blood', enemy.x + nx * 8, enemy.y + ny * 8, isCrit ? 18 : 13, 15);
+  }
+
+  state.soundEvents.push({ kind: isCrit ? 'enemyCrit' : 'enemyHit' });
+
   if (isCrit) {
-    state.shakeIntensity = Math.max(state.shakeIntensity, 6.5);
+    state.shakeIntensity = Math.max(state.shakeIntensity, 7.2);
+    triggerHitstop(state, 0.032);
   }
 
   if (enemy.life <= 0) {
@@ -1009,7 +1201,36 @@ function killEnemy(state: GameState, enemy: Enemy): void {
   }
 
   state.kills += 1;
-  spawnParticles(state, enemy.x, enemy.y, enemy.isElite ? 22 : 12, enemy.isElite ? '#ffcb47' : '#9c2222', 170);
+  state.soundEvents.push({ kind: 'enemyKill', isElite: enemy.isElite });
+
+  // Death shatter / dissolve burst & persistent blood splatter
+  state.effects.push({
+    id: uid('fx'),
+    kind: 'deathBurst',
+    x: enemy.x,
+    y: enemy.y,
+    angle: enemy.facing,
+    radius: enemy.radius * 1.9,
+    elapsed: 0,
+    duration: 0.36,
+    color: enemy.isElite ? '#ffd15c' : enemy.kind === 'archer' ? '#b88ae6' : '#a8262e',
+  });
+  addGroundDecal(state, 'blood', enemy.x, enemy.y, enemy.radius * 1.25, 18);
+  spawnParticles(
+    state,
+    enemy.x,
+    enemy.y,
+    enemy.isElite ? 26 : 14,
+    enemy.isElite ? '#ffcb47' : '#a8242c',
+    185,
+    'shard'
+  );
+  spawnParticles(state, enemy.x, enemy.y, 7, '#2a222b', 70, 'smoke');
+
+  if (enemy.isElite) {
+    state.shakeIntensity = Math.max(state.shakeIntensity, 8.5);
+    triggerHitstop(state, 0.042);
+  }
 
   // Refill flask charges every 2 kills (or on elite kill)
   if (state.kills % 2 === 0 || enemy.isElite) {
@@ -1047,6 +1268,7 @@ function dropItemAt(state: GameState, item: Item, x: number, y: number): void {
     y: pos.y,
     dropTime: state.time,
   });
+  state.soundEvents.push({ kind: 'lootDrop', rarity: item.rarity });
 }
 
 function grantXp(state: GameState, amount: number, x: number, y: number): void {
@@ -1064,6 +1286,7 @@ function grantXp(state: GameState, amount: number, x: number, y: number): void {
     player.life = player.stats.maxLife;
     player.mana = player.stats.maxMana;
 
+    state.soundEvents.push({ kind: 'levelUp' });
     state.effects.push({
       id: uid('fx'),
       kind: 'levelUp',
@@ -1076,7 +1299,7 @@ function grantXp(state: GameState, amount: number, x: number, y: number): void {
       color: '#ffd65c',
     });
     addFloatingText(state, player.x, player.y - 44, `LEVEL ${player.level}! (+1 Passive Point)`, '#ffe073', 1.25);
-    spawnParticles(state, player.x, player.y, 26, '#ffd65c', 200);
+    spawnParticles(state, player.x, player.y, 26, '#ffd65c', 200, 'spark');
   }
 }
 
@@ -1118,13 +1341,21 @@ function updateVisuals(state: GameState, dt: number): void {
     }
   }
 
+  for (let i = state.decals.length - 1; i >= 0; i--) {
+    state.decals[i].elapsed += dt;
+    if (state.decals[i].elapsed >= state.decals[i].duration) {
+      state.decals.splice(i, 1);
+    }
+  }
+
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
     p.elapsed += dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.vx *= 1 - Math.min(1, dt * 4.5);
-    p.vy *= 1 - Math.min(1, dt * 4.5);
+    const drag = p.drag ?? 4.5;
+    p.vx *= 1 - Math.min(1, dt * drag);
+    p.vy *= 1 - Math.min(1, dt * drag);
     if (p.elapsed >= p.duration) {
       state.particles.splice(i, 1);
     }
@@ -1146,7 +1377,8 @@ function spawnParticles(
   y: number,
   count: number,
   color: string,
-  speed: number
+  speed: number,
+  shape: Particle['shape'] = 'circle'
 ): void {
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
@@ -1156,10 +1388,41 @@ function spawnParticles(
       y,
       vx: Math.cos(angle) * mag,
       vy: Math.sin(angle) * mag,
-      size: 2.2 + Math.random() * 3.2,
+      size: shape === 'smoke' ? 6 + Math.random() * 6 : 2.2 + Math.random() * 3.4,
       elapsed: 0,
-      duration: 0.25 + Math.random() * 0.28,
+      duration: shape === 'smoke' ? 0.45 + Math.random() * 0.35 : 0.24 + Math.random() * 0.28,
       color,
+      shape,
+      drag: shape === 'smoke' ? 2.2 : 4.6,
+    });
+  }
+}
+
+function spawnDirectionalParticles(
+  state: GameState,
+  x: number,
+  y: number,
+  baseAngle: number,
+  spread: number,
+  count: number,
+  color: string,
+  speed: number,
+  shape: Particle['shape'] = 'spark'
+): void {
+  for (let i = 0; i < count; i++) {
+    const angle = baseAngle + (Math.random() - 0.5) * spread;
+    const mag = speed * (0.45 + Math.random() * 0.75);
+    state.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * mag,
+      vy: Math.sin(angle) * mag,
+      size: 2.4 + Math.random() * 3.2,
+      elapsed: 0,
+      duration: 0.2 + Math.random() * 0.24,
+      color,
+      shape,
+      drag: 5.2,
     });
   }
 }

@@ -1,5 +1,11 @@
 import { SKILL_ORDER, SKILLS } from '../game/combat';
 import type { GameState, SkillId } from '../game/types';
+import {
+  FLASK_SVG_ICONS,
+  GLOBE_FILIGREE_SVG,
+  HUD_SVG_ICONS,
+  SKILL_SVG_ICONS,
+} from './icons';
 import type { TooltipController } from './tooltip';
 
 export interface HudCallbacks {
@@ -8,15 +14,9 @@ export interface HudCallbacks {
   onToggleInventory: () => void;
   onTogglePassiveTree: () => void;
   onToggleHelp: () => void;
+  onToggleMute: () => void;
   onRestart: () => void;
 }
-
-const SKILL_ICONS: Record<SkillId, string> = {
-  cleave: '⚔',
-  fireball: '🔥',
-  frostNova: '❄',
-  flameDash: '⚡',
-};
 
 export class HudView {
   private waveEl!: HTMLElement;
@@ -36,6 +36,9 @@ export class HudView {
   private passiveBadgeEl!: HTMLElement;
   private lifeFlaskChargesEl!: HTMLElement;
   private manaFlaskChargesEl!: HTMLElement;
+  private muteBtnEl!: HTMLButtonElement;
+  private muteIconEl!: HTMLElement;
+  private muteLabelEl!: HTMLElement;
   private skillEls: Record<
     SkillId,
     { btn: HTMLButtonElement; cdOverlay: HTMLElement; cdText: HTMLElement }
@@ -74,20 +77,47 @@ export class HudView {
       </div>
 
       <div class="hud-top-right">
-        <button id="btn-inventory" class="hud-nav-btn" type="button">Inventory <kbd>I</kbd></button>
+        <button id="btn-inventory" class="hud-nav-btn" type="button">
+          ${HUD_SVG_ICONS.inventory}
+          <span>Inventory</span>
+          <kbd>I</kbd>
+        </button>
         <button id="btn-passives" class="hud-nav-btn" type="button">
-          Passives <kbd>P</kbd>
+          ${HUD_SVG_ICONS.passives}
+          <span>Passives</span>
+          <kbd>P</kbd>
           <span id="passive-points-badge" class="badge hidden">1</span>
         </button>
-        <button id="btn-help" class="hud-nav-btn" type="button">Controls <kbd>H</kbd></button>
+        <button id="btn-help" class="hud-nav-btn" type="button">
+          ${HUD_SVG_ICONS.help}
+          <span>Controls</span>
+          <kbd>H</kbd>
+        </button>
+        <button id="btn-mute" class="hud-nav-btn" type="button" aria-label="Toggle Audio" aria-pressed="false" title="Toggle Audio (M)">
+          <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
+          <span id="mute-label">Audio</span>
+          <kbd>M</kbd>
+        </button>
       </div>
 
       <div class="hud-bottom">
         <div class="globe-wrap life-globe-wrap">
-          <div class="globe life-globe">
-            <div id="life-globe-fill" class="globe-fill life-fill"></div>
-            <div class="globe-gloss"></div>
-            <div id="life-globe-text" class="globe-text">120 / 120</div>
+          <div class="globe-frame">
+            <div class="globe life-globe">
+              <div id="life-globe-fill" class="globe-fill life-fill">
+                <div class="globe-wave wave-back"></div>
+                <div class="globe-wave wave-front"></div>
+                <div class="globe-bubbles">
+                  <span class="bubble b1"></span>
+                  <span class="bubble b2"></span>
+                  <span class="bubble b3"></span>
+                </div>
+              </div>
+              <div class="globe-inner-shadow"></div>
+              <div class="globe-gloss"></div>
+              <div id="life-globe-text" class="globe-text">120 / 120</div>
+            </div>
+            ${GLOBE_FILIGREE_SVG}
           </div>
           <div class="globe-label">LIFE</div>
         </div>
@@ -96,12 +126,12 @@ export class HudView {
           <div class="action-row">
             <div class="flask-group">
               <button id="btn-life-flask" class="flask-btn life-flask" type="button" title="Life Flask (F)">
-                <span class="flask-icon">🧪</span>
+                <span class="flask-icon">${FLASK_SVG_ICONS.life}</span>
                 <span id="life-flask-charges" class="flask-charges">3/3</span>
                 <span class="slot-key">F</span>
               </button>
               <button id="btn-mana-flask" class="flask-btn mana-flask" type="button" title="Mana Flask (G)">
-                <span class="flask-icon">⚗</span>
+                <span class="flask-icon">${FLASK_SVG_ICONS.mana}</span>
                 <span id="mana-flask-charges" class="flask-charges">3/3</span>
                 <span class="slot-key">G</span>
               </button>
@@ -117,10 +147,22 @@ export class HudView {
         </div>
 
         <div class="globe-wrap mana-globe-wrap">
-          <div class="globe mana-globe">
-            <div id="mana-globe-fill" class="globe-fill mana-fill"></div>
-            <div class="globe-gloss"></div>
-            <div id="mana-globe-text" class="globe-text">70 / 70</div>
+          <div class="globe-frame">
+            <div class="globe mana-globe">
+              <div id="mana-globe-fill" class="globe-fill mana-fill">
+                <div class="globe-wave wave-back"></div>
+                <div class="globe-wave wave-front"></div>
+                <div class="globe-bubbles">
+                  <span class="bubble b1"></span>
+                  <span class="bubble b2"></span>
+                  <span class="bubble b3"></span>
+                </div>
+              </div>
+              <div class="globe-inner-shadow"></div>
+              <div class="globe-gloss"></div>
+              <div id="mana-globe-text" class="globe-text">70 / 70</div>
+            </div>
+            ${GLOBE_FILIGREE_SVG}
           </div>
           <div class="globe-label">MANA</div>
         </div>
@@ -151,6 +193,7 @@ export class HudView {
             <li><strong>Z</strong> — Quick-loot nearest ground item</li>
             <li><strong>I</strong> — Toggle Inventory &amp; Equipment</li>
             <li><strong>P / T</strong> — Toggle Passive Skill Tree (Pan &amp; Zoom)</li>
+            <li><strong>M</strong> — Toggle Audio Mute</li>
           </ul>
         </div>
       </div>
@@ -173,6 +216,9 @@ export class HudView {
     this.passiveBadgeEl = root.querySelector('#passive-points-badge')!;
     this.lifeFlaskChargesEl = root.querySelector('#life-flask-charges')!;
     this.manaFlaskChargesEl = root.querySelector('#mana-flask-charges')!;
+    this.muteBtnEl = root.querySelector('#btn-mute')!;
+    this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
+    this.muteLabelEl = root.querySelector('#mute-label')!;
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
@@ -182,9 +228,9 @@ export class HudView {
       const def = SKILLS[skillId];
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'skill-slot';
+      btn.className = `skill-slot skill-${skillId}`;
       btn.innerHTML = `
-        <span class="skill-icon">${SKILL_ICONS[skillId]}</span>
+        <span class="skill-icon">${SKILL_SVG_ICONS[skillId]}</span>
         <span class="skill-mana">${def.manaCost > 0 ? def.manaCost : ''}</span>
         <span class="slot-key">${def.hotkey.split(' ')[0]}</span>
         <div class="skill-cd-overlay"></div>
@@ -215,10 +261,18 @@ export class HudView {
       this.callbacks.onTogglePassiveTree()
     );
     root.querySelector('#btn-help')!.addEventListener('click', () => this.callbacks.onToggleHelp());
+    root.querySelector('#btn-mute')!.addEventListener('click', () => this.callbacks.onToggleMute());
     root.querySelector('#btn-close-help')!.addEventListener('click', () =>
       this.callbacks.onToggleHelp()
     );
     root.querySelector('#btn-restart')!.addEventListener('click', () => this.callbacks.onRestart());
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muteBtnEl.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    this.muteBtnEl.classList.toggle('is-muted', muted);
+    this.muteIconEl.innerHTML = muted ? HUD_SVG_ICONS.audioOff : HUD_SVG_ICONS.audioOn;
+    this.muteLabelEl.textContent = muted ? 'Muted' : 'Audio';
   }
 
   public setHelpOpen(open: boolean): void {
@@ -273,7 +327,7 @@ export class HudView {
       if (cd > 0) {
         const pct = Math.min(100, (cd / def.cooldown) * 100);
         ui.cdOverlay.style.height = `${pct}%`;
-        ui.cdText.textContent = cd >= 1 ? `${cd.toFixed(1)}` : `${cd.toFixed(1)}`;
+        ui.cdText.textContent = `${cd.toFixed(1)}`;
       } else {
         ui.cdOverlay.style.height = '0%';
         ui.cdText.textContent = '';

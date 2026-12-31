@@ -240,15 +240,29 @@ export class PassiveTreePanel {
     const w = rect.width;
     const h = rect.height;
     const ctx = this.ctx;
+    const now = performance.now() / 1000;
 
     ctx.clearRect(0, 0, w, h);
 
-    // Starry obsidian parchment backdrop
-    const bg = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, Math.max(w, h) * 0.7);
-    bg.addColorStop(0, '#181421');
-    bg.addColorStop(1, '#09070d');
+    // Ornate dark obsidian stone & cosmic starfield backdrop
+    const bg = ctx.createRadialGradient(w / 2, h / 2, 30, w / 2, h / 2, Math.max(w, h) * 0.72);
+    bg.addColorStop(0, '#1e182b');
+    bg.addColorStop(0.55, '#110d19');
+    bg.addColorStop(1, '#07050b');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
+
+    // Subtle twinkling deterministic starfield
+    for (let i = 0; i < 90; i++) {
+      const sx = ((i * 7919) % 1000) / 1000 * w;
+      const sy = ((i * 6271 + 313) % 1000) / 1000 * h;
+      const r = 0.7 + (i % 3) * 0.45;
+      const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(now * (1.2 + (i % 5) * 0.35) + i));
+      ctx.fillStyle = i % 7 === 0 ? `rgba(242, 206, 134, ${twinkle * 0.75})` : `rgba(196, 208, 240, ${twinkle * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const allocated = new Set(state.player.allocatedPassives);
     const pts = state.player.passivePoints;
@@ -257,16 +271,30 @@ export class PassiveTreePanel {
     ctx.translate(w / 2 + this.panX, h / 2 + this.panY);
     ctx.scale(this.zoom, this.zoom);
 
-    // Draw subtle constellation rings
-    ctx.strokeStyle = 'rgba(180, 150, 95, 0.08)';
-    ctx.lineWidth = 1.5;
-    for (const r of [140, 270, 400]) {
+    // Ornate astrolabe constellation rings & radial compass lines
+    for (const [idx, r] of [140, 270, 400, 520].entries()) {
+      ctx.save();
+      ctx.rotate(now * (idx % 2 === 0 ? 0.02 : -0.015));
+      ctx.strokeStyle = idx === 0 ? 'rgba(204, 168, 98, 0.14)' : 'rgba(166, 138, 92, 0.08)';
+      ctx.lineWidth = idx === 0 ? 1.8 : 1.2;
+      if (idx === 1 || idx === 3) ctx.setLineDash([8, 12]);
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(164, 134, 86, 0.05)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 60, Math.sin(a) * 60);
+      ctx.lineTo(Math.cos(a) * 520, Math.sin(a) * 520);
+      ctx.stroke();
     }
 
-    // Draw edges (deduplicated)
+    // Draw edges (deduplicated) + animated energy pulse along allocated connections
     const drawnEdges = new Set<string>();
     const nodeMap = new Map(PASSIVE_TREE_NODES.map((n) => [n.id, n]));
 
@@ -281,31 +309,61 @@ export class PassiveTreePanel {
         const bothAlloc = allocated.has(node.id) && allocated.has(nb.id);
         const oneAlloc = allocated.has(node.id) || allocated.has(nb.id);
 
-        ctx.beginPath();
-        ctx.moveTo(node.x, node.y);
-        ctx.lineTo(nb.x, nb.y);
         if (bothAlloc) {
+          // Outer golden glow
+          ctx.beginPath();
+          ctx.moveTo(node.x, node.y);
+          ctx.lineTo(nb.x, nb.y);
+          ctx.strokeStyle = 'rgba(255, 200, 74, 0.28)';
+          ctx.lineWidth = 9;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          // Core gilded conduit
+          ctx.beginPath();
+          ctx.moveTo(node.x, node.y);
+          ctx.lineTo(nb.x, nb.y);
           ctx.strokeStyle = '#f2c157';
-          ctx.lineWidth = 4.5;
+          ctx.lineWidth = 3.6;
+          ctx.stroke();
+
+          // Animated energy pulse orb flowing along allocated connection
+          const pulseT = (now * 0.55 + (Math.abs(node.x + nb.y) % 100) * 0.01) % 1;
+          const px = node.x + (nb.x - node.x) * pulseT;
+          const py = node.y + (nb.y - node.y) * pulseT;
+          const pGlow = ctx.createRadialGradient(px, py, 0.5, px, py, 10);
+          pGlow.addColorStop(0, 'rgba(255, 250, 220, 0.95)');
+          pGlow.addColorStop(0.45, 'rgba(255, 206, 86, 0.65)');
+          pGlow.addColorStop(1, 'rgba(255, 180, 40, 0)');
+          ctx.fillStyle = pGlow;
+          ctx.beginPath();
+          ctx.arc(px, py, 10, 0, Math.PI * 2);
+          ctx.fill();
         } else if (oneAlloc && pts > 0) {
-          ctx.strokeStyle = 'rgba(182, 165, 128, 0.65)';
+          ctx.beginPath();
+          ctx.moveTo(node.x, node.y);
+          ctx.lineTo(nb.x, nb.y);
+          ctx.strokeStyle = 'rgba(182, 165, 128, 0.58)';
           ctx.lineWidth = 2.6;
+          ctx.stroke();
         } else {
-          ctx.strokeStyle = 'rgba(92, 86, 110, 0.45)';
+          ctx.beginPath();
+          ctx.moveTo(node.x, node.y);
+          ctx.lineTo(nb.x, nb.y);
+          ctx.strokeStyle = 'rgba(84, 78, 106, 0.42)';
           ctx.lineWidth = 2;
+          ctx.stroke();
         }
-        ctx.stroke();
       }
     }
 
-    // Draw nodes
+    // Draw nodes with glowing halos by tier (Origin, Small, Notable, Keystone)
     for (const node of PASSIVE_TREE_NODES) {
       const r = this.nodeRadius(node);
       const isAlloc = allocated.has(node.id);
       const isAvail = canAllocateNode(node.id, state.player.allocatedPassives, pts);
       const isHovered = this.hoveredNodeId === node.id;
 
-      // Branch accent colors
       const branchColor =
         node.branch === 'might'
           ? '#c94141'
@@ -315,20 +373,55 @@ export class PassiveTreePanel {
               ? '#4b86e8'
               : '#d9b25f';
 
-      if (isAlloc || isAvail || isHovered) {
-        const glow = ctx.createRadialGradient(node.x, node.y, r * 0.4, node.x, node.y, r * 2.1);
-        glow.addColorStop(
-          0,
-          isAlloc ? 'rgba(255, 206, 86, 0.45)' : isAvail ? 'rgba(155, 210, 255, 0.28)' : 'rgba(255,255,255,0.2)'
-        );
+      const haloScale =
+        node.tier === 'keystone'
+          ? 2.7
+          : node.tier === 'origin'
+            ? 2.6
+            : node.tier === 'notable'
+              ? 2.3
+              : 1.9;
+      const pulse = 0.88 + Math.sin(now * 2.6 + node.x * 0.02) * 0.12;
+
+      if (isAlloc || isAvail || isHovered || node.tier === 'keystone' || node.tier === 'origin') {
+        const glow = ctx.createRadialGradient(node.x, node.y, r * 0.35, node.x, node.y, r * haloScale);
+        if (isAlloc) {
+          glow.addColorStop(0, `rgba(255, 212, 92, ${0.52 * pulse})`);
+          glow.addColorStop(0.55, 'rgba(218, 156, 46, 0.16)');
+        } else if (isAvail) {
+          glow.addColorStop(0, `rgba(148, 206, 255, ${0.34 * pulse})`);
+          glow.addColorStop(0.6, 'rgba(92, 152, 224, 0.08)');
+        } else if (isHovered) {
+          glow.addColorStop(0, 'rgba(255, 255, 255, 0.25)');
+        } else {
+          glow.addColorStop(0, 'rgba(182, 152, 96, 0.16)');
+        }
         glow.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(node.x, node.y, r * 2.1, 0, Math.PI * 2);
+        ctx.arc(node.x, node.y, r * haloScale, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Node shape (diamond for keystone, circle for others)
+      // Outer ornate socket ring for Origin / Notable / Keystone
+      if (node.tier === 'origin' || node.tier === 'notable' || node.tier === 'keystone') {
+        ctx.strokeStyle = isAlloc ? 'rgba(255, 222, 128, 0.72)' : 'rgba(116, 102, 134, 0.45)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        if (node.tier === 'keystone') {
+          const ro = r + 5;
+          ctx.moveTo(node.x, node.y - ro);
+          ctx.lineTo(node.x + ro, node.y);
+          ctx.lineTo(node.x, node.y + ro);
+          ctx.lineTo(node.x - ro, node.y);
+          ctx.closePath();
+        } else {
+          ctx.arc(node.x, node.y, r + 4.5, 0, Math.PI * 2);
+        }
+        ctx.stroke();
+      }
+
+      // Node core shape (diamond for keystone, octagon-feel or circle for others)
       ctx.beginPath();
       if (node.tier === 'keystone') {
         ctx.moveTo(node.x, node.y - r);
@@ -340,28 +433,45 @@ export class PassiveTreePanel {
         ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
       }
 
-      ctx.fillStyle = isAlloc ? branchColor : isAvail ? '#2c2938' : '#17141f';
+      if (isAlloc) {
+        const nGrad = ctx.createRadialGradient(node.x - r * 0.25, node.y - r * 0.25, 2, node.x, node.y, r);
+        nGrad.addColorStop(0, '#fff0c4');
+        nGrad.addColorStop(0.35, branchColor);
+        nGrad.addColorStop(1, '#1a121d');
+        ctx.fillStyle = nGrad;
+      } else {
+        ctx.fillStyle = isAvail ? '#2c293c' : '#15121d';
+      }
       ctx.fill();
 
-      ctx.lineWidth = node.tier === 'keystone' || node.tier === 'notable' ? 3 : 2;
+      ctx.lineWidth = node.tier === 'keystone' || node.tier === 'origin' ? 3.2 : node.tier === 'notable' ? 2.6 : 2;
       ctx.strokeStyle = isHovered
         ? '#ffffff'
         : isAlloc
           ? '#ffe082'
           : isAvail
-            ? '#b8c4e0'
+            ? '#b8c8e8'
             : '#4a4559';
       ctx.stroke();
+
+      // Inner jewel emblem
+      ctx.fillStyle = isAlloc ? '#fff4d2' : isAvail ? 'rgba(200, 212, 238, 0.55)' : 'rgba(116, 108, 138, 0.35)';
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.tier === 'small' ? 3.2 : 5, 0, Math.PI * 2);
+      ctx.fill();
 
       // Label below notable/keystone/origin nodes
       if (node.tier !== 'small' || isHovered) {
         ctx.font =
-          node.tier === 'keystone'
-            ? '700 12px "Segoe UI", system-ui, sans-serif'
+          node.tier === 'keystone' || node.tier === 'origin'
+            ? '700 12px Georgia, "Segoe UI", serif'
             : '600 11px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = isAlloc ? '#ffe59c' : isHovered ? '#ffffff' : '#b7b2c7';
-        ctx.fillText(node.name, node.x, node.y + r + 15);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(6, 5, 10, 0.88)';
+        ctx.strokeText(node.name, node.x, node.y + r + 16);
+        ctx.fillStyle = isAlloc ? '#ffe59c' : isHovered ? '#ffffff' : '#c0b8d0';
+        ctx.fillText(node.name, node.x, node.y + r + 16);
       }
     }
 
