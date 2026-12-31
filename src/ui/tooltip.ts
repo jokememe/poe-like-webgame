@@ -82,7 +82,8 @@ export class TooltipController {
           const diff = (hoveredStats[k] ?? 0) - (eqStats[k] ?? 0);
           if (Math.abs(diff) < 0.001) return '';
           const cls = diff > 0 ? 'tt-delta-pos' : 'tt-delta-neg';
-          return `<div class="tt-compare-row"><span>${STAT_LABELS[k]}</span><span class="${cls}">${formatDelta(k, diff)}</span></div>`;
+          const arrow = diff > 0 ? '▲' : '▼';
+          return `<div class="tt-compare-row"><span>${STAT_LABELS[k]}</span><span class="${cls}">${arrow} ${formatDelta(k, diff)}</span></div>`;
         })
         .filter(Boolean)
         .join('');
