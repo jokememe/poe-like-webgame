@@ -99,6 +99,8 @@ describe('Combat Game Feel, Decals & Audio Polish', () => {
     expect(state.decals.some((d) => d.kind === 'frost')).toBe(true);
 
     // Add a short-lived decal and confirm it expires cleanly
+    // Clear any hitstop triggered if Frost Nova happened to crit a nearby entrance enemy
+    state.hitstopTimer = 0;
     addGroundDecal(state, 'scorch', 1100, 800, 30, 0.08);
     const beforeCount = state.decals.length;
     updateGameState(state, 0.05, idleInput());

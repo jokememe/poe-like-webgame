@@ -3,7 +3,21 @@ import {
   calculateEnemyDamage,
   calculateSkillDamage,
 } from './combat';
-import { createStarterWeapon, generateLootItem } from './loot';
+import { generateDungeon, updateFogOfWar } from './dungeon';
+import {
+  computeEffectiveSkill,
+  createEmptySkillLinks,
+  createStarterSupportGems,
+  rollRandomSupportGem,
+  socketSupportGem,
+  SUPPORT_GEMS,
+  unsocketSupportGem,
+} from './gems';
+import {
+  createStarterWeapon,
+  generateBossLootItem,
+  generateLootItem,
+} from './loot';
 import {
   ORIGIN_NODE_ID,
   PASSIVE_TREE_NODES,
@@ -12,6 +26,11 @@ import {
 } from './passiveTree';
 import { computeCharacterStats, xpRequiredForLevel } from './stats';
 import type {
+  BossTelegraph,
+  DestructibleProp,
+  DungeonChest,
+  DungeonShrine,
+  EffectiveSkillStats,
   EliteModifier,
   Enemy,
   EnemyKind,
@@ -23,9 +42,10 @@ import type {
   Particle,
   SkillId,
   SoundEvent,
+  SupportGemItem,
   Vec2,
 } from './types';
-import { createArenaWorld, pointHitsObstacle, resolveWorldCollision } from './world';
+import { pointHitsObstacle, resolveWorldCollision } from './world';
 
 export const MAX_INVENTORY_SIZE = 20;
 export const MAX_GROUND_DECALS = 64;
@@ -85,10 +105,9 @@ const ELITE_PREFIXES = ['Grim', 'Ashen', 'Cursed', 'Dread', 'Blighted', 'Vile', 
 const ELITE_TITLES = ['Reaver', 'Harbinger', 'Warden', 'Stalker', 'Executioner', 'Herald'];
 const ALL_ELITE_MODS: EliteModifier[] = ['hasted', 'armored', 'deadly', 'vampiric'];
 
-export function createInitialGameState(): GameState {
-  const world = createArenaWorld();
-  const startX = world.width / 2;
-  const startY = world.height / 2;
+export function createInitialGameState(seed?: number): GameState {
+  const generated = generateDungeon(1, seed);
+  const { world, destructibles, shrines, chests, spawnPoint } = generated;
 
   const starterWeapon = createStarterWeapon();
   const starterRing = generateLootItem({
@@ -107,24 +126,28 @@ export function createInitialGameState(): GameState {
 
   const allocatedPassives = [ORIGIN_NODE_ID];
   const stats = computeCharacterStats(1, equipment, allocatedPassives, PASSIVE_TREE_NODES);
+  const supportGems = createStarterSupportGems();
+  const skillLinks = createEmptySkillLinks();
 
   const state: GameState = {
     time: 0,
     paused: false,
     hitstopTimer: 0,
+    floor: 1,
     wave: 1,
     waveState: 'active',
     waveTimer: 0,
-    enemiesToSpawn: 6,
-    spawnTimer: 0.4,
+    enemiesToSpawn: 0,
+    spawnTimer: 0,
     kills: 0,
-    waveBannerText: 'WAVE 1 — THE ASHEN CRYPT',
-    waveBannerTimer: 3.2,
-    camera: { x: startX, y: startY },
+    bossSlain: false,
+    waveBannerText: 'FLOOR 1 — THE ASHEN CRYPT',
+    waveBannerTimer: 3.4,
+    camera: { x: spawnPoint.x, y: spawnPoint.y },
     shakeIntensity: 0,
     player: {
-      x: startX,
-      y: startY,
+      x: spawnPoint.x,
+      y: spawnPoint.y,
       vx: 0,
       vy: 0,
       walkPhase: 0,
@@ -138,10 +161,13 @@ export function createInitialGameState(): GameState {
       level: 1,
       xp: 0,
       xpToNext: xpRequiredForLevel(1),
-      passivePoints: 1, // Start with 1 point so players can immediately explore the tree
+      passivePoints: 1,
       allocatedPassives,
       equipment,
       inventory: [starterRing],
+      supportGems,
+      skillLinks,
+      activeBuffs: [],
       stats,
       skillCooldowns: {
         cleave: 0,
@@ -171,25 +197,215 @@ export function createInitialGameState(): GameState {
       dead: false,
     },
     enemies: [],
+    bossTelegraphs: [],
+    destructibles,
+    shrines,
+    chests,
+    portal: null,
     projectiles: [],
     effects: [],
     decals: [],
     particles: [],
     floatingTexts: [],
     groundLoot: [],
+    groundGems: [],
     soundEvents: [],
     hoveredEnemyId: null,
     hoveredLootId: null,
+    hoveredGemId: null,
     world,
   };
 
-  // Spawn an initial skirmish nearby so action begins promptly
-  spawnWaveEnemy(state, 'thrall', false, startX + 260, startY - 90);
-  spawnWaveEnemy(state, 'thrall', false, startX - 250, startY + 110);
-  spawnWaveEnemy(state, 'archer', false, startX + 310, startY + 150);
-  state.enemiesToSpawn = Math.max(0, state.enemiesToSpawn - 3);
+  populateDungeonEnemies(state);
+  updateFogOfWar(state.world, state.player.x, state.player.y, 7);
 
   return state;
+}
+
+export function descendToNextFloor(state: GameState, seed?: number): boolean {
+  if (!state.portal || !state.portal.active) return false;
+
+  const nextFloor = state.floor + 1;
+  const generated = generateDungeon(nextFloor, seed);
+
+  state.floor = nextFloor;
+  state.wave = nextFloor;
+  state.bossSlain = false;
+  state.world = generated.world;
+  state.destructibles = generated.destructibles;
+  state.shrines = generated.shrines;
+  state.chests = generated.chests;
+  state.portal = null;
+  state.enemies = [];
+  state.bossTelegraphs = [];
+  state.projectiles = [];
+  state.effects = [];
+  state.decals = [];
+  state.particles = [];
+  state.groundLoot = [];
+  state.groundGems = [];
+  state.hoveredEnemyId = null;
+  state.hoveredLootId = null;
+  state.hoveredGemId = null;
+
+  state.player.x = generated.spawnPoint.x;
+  state.player.y = generated.spawnPoint.y;
+  state.player.moveTarget = null;
+  state.player.pendingLootId = null;
+  state.camera.x = generated.spawnPoint.x;
+  state.camera.y = generated.spawnPoint.y;
+
+  // Refill flasks on descent
+  state.player.lifeFlask.charges = state.player.lifeFlask.maxCharges;
+  state.player.manaFlask.charges = state.player.manaFlask.maxCharges;
+
+  state.waveBannerText = `FLOOR ${nextFloor} — DEEPER CATACOMBS`;
+  state.waveBannerTimer = 3.5;
+  state.soundEvents.push({ kind: 'portalDescend' });
+
+  populateDungeonEnemies(state);
+  updateFogOfWar(state.world, state.player.x, state.player.y, 7);
+  return true;
+}
+
+function populateDungeonEnemies(state: GameState): void {
+  const dungeon = state.world.dungeon;
+  if (!dungeon) return;
+
+  for (const room of dungeon.rooms) {
+    if (room.kind === 'entrance') {
+      // Small welcoming vanguard near the far corner of the entrance hall
+      spawnRoomEnemy(state, 'thrall', false, room.cx + 150, room.cy - 95, room.id);
+      spawnRoomEnemy(state, 'thrall', false, room.cx + 130, room.cy + 115, room.id);
+      spawnRoomEnemy(state, 'archer', false, room.cx - 165, room.cy - 110, room.id);
+      continue;
+    }
+
+    if (room.kind === 'boss') {
+      spawnBoss(state, room.cx, room.cy, room.id);
+      continue;
+    }
+
+    const packSize = 3 + Math.min(3, room.depth) + (room.kind === 'treasure' ? 1 : 0);
+    const hasElite = room.depth >= 2 || room.kind === 'treasure' || room.kind === 'shrine';
+
+    for (let i = 0; i < packSize; i++) {
+      const isElite = hasElite && i === 0;
+      const kind = pickEnemyKindForDepth(state.floor, room.depth, isElite);
+      const angle = (i / packSize) * Math.PI * 2 + 0.3;
+      const dist = 65 + (i % 3) * 42;
+      const pos = resolveWorldCollision(
+        { x: room.cx + Math.cos(angle) * dist, y: room.cy + Math.sin(angle) * dist },
+        24,
+        state.world
+      );
+      spawnRoomEnemy(state, kind, isElite, pos.x, pos.y, room.id);
+    }
+  }
+}
+
+function pickEnemyKindForDepth(floor: number, depth: number, isElite: boolean): EnemyKind {
+  const r = Math.random();
+  if (isElite) {
+    return r < 0.55 ? 'brute' : r < 0.8 ? 'archer' : 'thrall';
+  }
+  if (depth <= 1 && floor === 1) {
+    return r < 0.68 ? 'thrall' : 'archer';
+  }
+  if (r < 0.45) return 'thrall';
+  if (r < 0.76) return 'archer';
+  return 'brute';
+}
+
+export function spawnBoss(
+  state: GameState,
+  x: number,
+  y: number,
+  roomId?: number
+): Enemy {
+  const floorScale = 1 + (state.floor - 1) * 0.45;
+  const maxLife = Math.round(520 * floorScale);
+  const boss: Enemy = {
+    id: uid('boss'),
+    kind: 'boss',
+    name: 'Malakor, the Ashen Warden',
+    bossTitle: 'Dread Lord of the Crypt',
+    isElite: true,
+    isBoss: true,
+    bossPhase: 1,
+    bossAwakened: false,
+    bossAttackTimer: 1.4,
+    bossPatternIndex: 0,
+    roomId,
+    eliteModifiers: ['deadly', 'armored'],
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    knockbackVx: 0,
+    knockbackVy: 0,
+    walkPhase: 0,
+    radius: 34,
+    life: maxLife,
+    maxLife,
+    damage: Math.round(28 * floorScale),
+    armor: Math.round(45 * floorScale),
+    moveSpeed: 96 + Math.min(28, state.floor * 4),
+    attackRange: 64,
+    attackCooldown: 1.5,
+    attackTimer: 1.0,
+    xpValue: Math.round(240 * floorScale),
+    hitFlashTimer: 0,
+    chillTimer: 0,
+    facing: Math.PI,
+  };
+  state.enemies.push(boss);
+  return boss;
+}
+
+export function getEffectiveSkill(state: GameState, skillId: SkillId): EffectiveSkillStats {
+  const base = computeEffectiveSkill(skillId, state.player.skillLinks, state.player.supportGems);
+  const hasFrenzy = state.player.activeBuffs.some((b) => b.kind === 'frenzy');
+  const hasBrutality = state.player.activeBuffs.some((b) => b.kind === 'brutality');
+
+  return {
+    ...base,
+    cooldown: hasFrenzy ? Number(Math.max(0.12, base.cooldown * 0.78).toFixed(2)) : base.cooldown,
+    damageMultiplier: hasBrutality
+      ? Number((base.damageMultiplier * 1.32).toFixed(3))
+      : base.damageMultiplier,
+  };
+}
+
+export function socketGemInSkill(
+  state: GameState,
+  skillId: SkillId,
+  socketIndex: number,
+  gemId: string
+): { ok: boolean; reason?: string } {
+  const res = socketSupportGem(
+    state.player.skillLinks,
+    state.player.supportGems,
+    skillId,
+    socketIndex,
+    gemId
+  );
+  if (res.ok) {
+    state.soundEvents.push({ kind: 'gemSocket' });
+  }
+  return res;
+}
+
+export function unsocketGemFromSkill(
+  state: GameState,
+  skillId: SkillId,
+  socketIndex: number
+): boolean {
+  const ok = unsocketSupportGem(state.player.skillLinks, skillId, socketIndex);
+  if (ok) {
+    state.soundEvents.push({ kind: 'uiClick' });
+  }
+  return ok;
 }
 
 export function recalculatePlayerStats(state: GameState): void {
@@ -204,7 +420,6 @@ export function recalculatePlayerStats(state: GameState): void {
     PASSIVE_TREE_NODES
   );
 
-  // Preserve current life/mana ratio cleanly or add newly gained max capacity
   if (player.stats.maxLife > prevMaxLife) {
     player.life += player.stats.maxLife - prevMaxLife;
   }
@@ -303,19 +518,46 @@ export function pickupGroundLoot(state: GameState, lootId: string): boolean {
   const [picked] = state.groundLoot.splice(idx, 1);
   state.player.inventory.push(picked.item);
   const color =
-    picked.item.rarity === 'rare'
-      ? '#ffd76a'
-      : picked.item.rarity === 'magic'
-        ? '#7fb5ff'
-        : '#d8d5cc';
+    picked.item.rarity === 'unique'
+      ? '#ff8b3d'
+      : picked.item.rarity === 'rare'
+        ? '#ffd76a'
+        : picked.item.rarity === 'magic'
+          ? '#7fb5ff'
+          : '#d8d5cc';
   addFloatingText(state, picked.x, picked.y - 14, `+ ${picked.item.name}`, color, 0.95);
   return true;
 }
 
+export function pickupGroundGem(state: GameState, groundGemId: string): boolean {
+  const idx = state.groundGems.findIndex((g) => g.id === groundGemId);
+  if (idx === -1) return false;
+  const [picked] = state.groundGems.splice(idx, 1);
+  state.player.supportGems.push(picked.gem);
+  const def = SUPPORT_GEMS[picked.gem.kind];
+  const color = def.color === 'green' ? '#62e088' : def.color === 'red' ? '#ff6d6d' : '#6cb4ff';
+  addFloatingText(state, picked.x, picked.y - 16, `+ ${def.name} Gem`, color, 1.05);
+  state.soundEvents.push({ kind: 'gemSocket' });
+  return true;
+}
+
 export function pickupNearestLoot(state: GameState): boolean {
-  const { player, groundLoot } = state;
+  const { player, groundLoot, groundGems } = state;
+  let bestGemId: string | null = null;
+  let bestGemDist = 165;
+  for (const g of groundGems) {
+    const d = Math.hypot(g.x - player.x, g.y - player.y);
+    if (d < bestGemDist) {
+      bestGemDist = d;
+      bestGemId = g.id;
+    }
+  }
+  if (bestGemId) {
+    return pickupGroundGem(state, bestGemId);
+  }
+
   let bestId: string | null = null;
-  let bestDist = 155;
+  let bestDist = 165;
   for (const g of groundLoot) {
     const d = Math.hypot(g.x - player.x, g.y - player.y);
     if (d < bestDist) {
@@ -327,6 +569,168 @@ export function pickupNearestLoot(state: GameState): boolean {
     return pickupGroundLoot(state, bestId);
   }
   return false;
+}
+
+export function interactNearbyWorldObject(state: GameState): boolean {
+  const { player } = state;
+
+  // 1. Descent Portal
+  if (state.portal && state.portal.active) {
+    if (Math.hypot(state.portal.x - player.x, state.portal.y - player.y) <= 82) {
+      return descendToNextFloor(state);
+    }
+  }
+
+  // 2. Interactive Shrines
+  for (const shrine of state.shrines) {
+    if (!shrine.used && Math.hypot(shrine.x - player.x, shrine.y - player.y) <= 84) {
+      return activateShrine(state, shrine);
+    }
+  }
+
+  // 3. Treasure Chests
+  for (const chest of state.chests) {
+    if (!chest.opened && Math.hypot(chest.x - player.x, chest.y - player.y) <= 84) {
+      return openChest(state, chest);
+    }
+  }
+
+  return false;
+}
+
+export function activateShrine(state: GameState, shrine: DungeonShrine): boolean {
+  if (shrine.used) return false;
+  shrine.used = true;
+  state.soundEvents.push({ kind: 'shrineActivate' });
+
+  const { player } = state;
+  if (shrine.kind === 'replenishment') {
+    player.life = player.stats.maxLife;
+    player.mana = player.stats.maxMana;
+    player.lifeFlask.charges = player.lifeFlask.maxCharges;
+    player.manaFlask.charges = player.manaFlask.maxCharges;
+    addFloatingText(state, shrine.x, shrine.y - 34, 'Shrine of Replenishment — Full Restore!', '#62e088', 1.15);
+  } else {
+    const duration = 22;
+    const existing = player.activeBuffs.find((b) => b.kind === shrine.kind);
+    if (existing) {
+      existing.remaining = duration;
+      existing.duration = duration;
+    } else {
+      player.activeBuffs.push({
+        id: uid('buff'),
+        kind: shrine.kind,
+        name: shrine.kind === 'frenzy' ? 'Frenzy (+25% Speed & Haste)' : 'Brutality (+32% Damage)',
+        remaining: duration,
+        duration,
+      });
+    }
+    addFloatingText(
+      state,
+      shrine.x,
+      shrine.y - 34,
+      shrine.kind === 'frenzy' ? 'SHRINE OF FRENZY!' : 'SHRINE OF BRUTALITY!',
+      shrine.kind === 'frenzy' ? '#6ad8ff' : '#ff9842',
+      1.2
+    );
+  }
+
+  state.effects.push({
+    id: uid('fx'),
+    kind: 'shrinePulse',
+    x: shrine.x,
+    y: shrine.y,
+    angle: 0,
+    radius: 110,
+    elapsed: 0,
+    duration: 0.7,
+    color: shrine.kind === 'frenzy' ? '#6ad8ff' : shrine.kind === 'brutality' ? '#ff7b3b' : '#62e088',
+  });
+  spawnParticles(state, shrine.x, shrine.y, 24, '#ffd76a', 175, 'spark');
+  return true;
+}
+
+export function openChest(state: GameState, chest: DungeonChest): boolean {
+  if (chest.opened) return false;
+  chest.opened = true;
+  state.soundEvents.push({ kind: 'chestOpen' });
+  addFloatingText(state, chest.x, chest.y - 28, `${chest.name} Opened!`, '#ffd76a', 1.1);
+  spawnParticles(state, chest.x, chest.y, 20, '#ffd65c', 165, 'spark');
+
+  const count = chest.isRare ? 2 : 1;
+  for (let i = 0; i < count; i++) {
+    const item = generateLootItem({
+      isElite: true,
+      rarity: chest.isRare && i === 0 ? 'rare' : undefined,
+      wave: state.floor + 1,
+      itemLevel: state.floor + 1,
+    });
+    const angle = (i * 2.2) + Math.random();
+    dropItemAt(state, item, chest.x + Math.cos(angle) * 32, chest.y + Math.sin(angle) * 32);
+  }
+
+  // Chests have a high chance (guaranteed on rare vaults) to drop a Support Gem
+  if (chest.isRare || Math.random() < 0.55) {
+    dropGemAt(state, rollRandomSupportGem(), chest.x + 28, chest.y - 22);
+  }
+
+  return true;
+}
+
+export function shatterDestructiblesInRadius(
+  state: GameState,
+  cx: number,
+  cy: number,
+  radius: number
+): number {
+  let brokenCount = 0;
+  for (const prop of state.destructibles) {
+    if (prop.broken) continue;
+    if (Math.hypot(prop.x - cx, prop.y - cy) <= radius + prop.radius) {
+      shatterProp(state, prop);
+      brokenCount += 1;
+    }
+  }
+  return brokenCount;
+}
+
+function shatterProp(state: GameState, prop: DestructibleProp): void {
+  prop.broken = true;
+  state.soundEvents.push({ kind: 'propBreak' });
+  state.effects.push({
+    id: uid('fx'),
+    kind: 'propBreak',
+    x: prop.x,
+    y: prop.y,
+    angle: 0,
+    radius: 34,
+    elapsed: 0,
+    duration: 0.3,
+    color: prop.kind === 'barrel' ? '#a67648' : '#b8b0a2',
+  });
+  spawnParticles(
+    state,
+    prop.x,
+    prop.y,
+    12,
+    prop.kind === 'barrel' ? '#9e6b3e' : '#c9c1b4',
+    150,
+    'shard'
+  );
+
+  const roll = Math.random();
+  if (roll < 0.35) {
+    const heal = 18;
+    state.player.life = Math.min(state.player.stats.maxLife, state.player.life + heal);
+    addFloatingText(state, prop.x, prop.y - 16, `+${heal} Life`, '#62e088', 0.9);
+  } else if (roll < 0.6) {
+    const mana = 16;
+    state.player.mana = Math.min(state.player.stats.maxMana, state.player.mana + mana);
+    addFloatingText(state, prop.x, prop.y - 16, `+${mana} Mana`, '#62b3ff', 0.9);
+  } else if (roll < 0.78) {
+    const item = generateLootItem({ wave: state.floor, itemLevel: state.floor });
+    dropItemAt(state, item, prop.x, prop.y);
+  }
 }
 
 export function useFlask(state: GameState, kind: 'life' | 'mana'): boolean {
@@ -380,10 +784,11 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
   const { player } = state;
   if (player.dead) return false;
 
-  const skill = SKILLS[skillId];
+  const eff = getEffectiveSkill(state, skillId);
+  const { skill } = eff;
+
   if (player.skillCooldowns[skillId] > 0) {
-    // Buffer the skill input so pressing right before cooldown ends feels ultra-responsive
-    if (player.mana >= skill.manaCost) {
+    if (player.mana >= eff.manaCost) {
       player.bufferedSkill = {
         skillId,
         targetWorld: { x: targetWorld.x, y: targetWorld.y },
@@ -393,7 +798,7 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
     return false;
   }
 
-  if (player.mana < skill.manaCost) {
+  if (player.mana < eff.manaCost) {
     addFloatingText(state, player.x, player.y - 30, 'Not Enough Mana', '#66a8ff', 0.9);
     return false;
   }
@@ -404,8 +809,14 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
 
   const angle = Math.atan2(targetWorld.y - player.y, targetWorld.x - player.x);
   player.facing = angle;
-  player.mana -= skill.manaCost;
-  player.skillCooldowns[skillId] = skill.cooldown;
+  player.mana -= eff.manaCost;
+  player.skillCooldowns[skillId] = eff.cooldown;
+
+  const dmgOverrides = {
+    damageMultiplier: eff.damageMultiplier,
+    bonusCritChance: eff.bonusCritChance,
+    bonusCritMultiplier: eff.bonusCritMultiplier,
+  };
 
   if (skillId === 'cleave') {
     player.attackAnimKind = 'cleave';
@@ -419,28 +830,35 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       x: player.x,
       y: player.y,
       angle,
-      radius: skill.radius,
+      radius: eff.radius,
       elapsed: 0,
       duration: 0.24,
       color: skill.color,
     });
 
-    const halfArc = Math.PI * 0.48; // ~172° sweep
+    const halfArc = Math.PI * 0.48;
     let hitAny = false;
     for (const enemy of [...state.enemies]) {
       const dx = enemy.x - player.x;
       const dy = enemy.y - player.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= skill.radius + enemy.radius) {
+      if (dist <= eff.radius + enemy.radius) {
         const enemyAngle = Math.atan2(dy, dx);
         const diff = Math.abs(normalizeAngle(enemyAngle - angle));
         if (diff <= halfArc || dist < player.radius + enemy.radius + 14) {
-          const roll = calculateSkillDamage(player.stats, skill, enemy.armor);
+          const roll = calculateSkillDamage(player.stats, skill, enemy.armor, Math.random, dmgOverrides);
           damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 1.15);
           hitAny = true;
         }
       }
     }
+    shatterDestructiblesInRadius(
+      state,
+      player.x + Math.cos(angle) * (eff.radius * 0.55),
+      player.y + Math.sin(angle) * (eff.radius * 0.55),
+      eff.radius * 0.72
+    );
+
     if (hitAny) {
       state.shakeIntensity = Math.max(state.shakeIntensity, 5.2);
     }
@@ -465,31 +883,45 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
     state.soundEvents.push({ kind: 'fireballCast' });
 
     const speed = 560;
-    const roll = calculateSkillDamage(player.stats, skill, 0);
-    state.projectiles.push({
-      id: uid('proj'),
-      owner: 'player',
-      skillId: 'fireball',
-      x: player.x + Math.cos(angle) * (player.radius + 10),
-      y: player.y + Math.sin(angle) * (player.radius + 10),
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      radius: 9,
-      lifeTime: 0,
-      maxLifeTime: skill.range / speed,
-      damage: roll.rawDamage,
-      isCrit: roll.isCrit,
-      explosionRadius: skill.radius,
-      color: '#ff7a2b',
-      trailColor: '#ffb74d',
-    });
+    const count = Math.max(1, eff.projectileCount);
+    const fanSpread = count > 1 ? 0.28 : 0; // ~16 degrees between LMP projectiles
+
+    for (let i = 0; i < count; i++) {
+      const offsetIndex = i - (count - 1) / 2;
+      const projAngle = angle + offsetIndex * fanSpread;
+      const roll = calculateSkillDamage(player.stats, skill, 0, Math.random, dmgOverrides);
+
+      state.projectiles.push({
+        id: uid('proj'),
+        owner: 'player',
+        skillId: 'fireball',
+        x: player.x + Math.cos(projAngle) * (player.radius + 10),
+        y: player.y + Math.sin(projAngle) * (player.radius + 10),
+        vx: Math.cos(projAngle) * speed,
+        vy: Math.sin(projAngle) * speed,
+        radius: 9,
+        lifeTime: 0,
+        maxLifeTime: skill.range / speed,
+        damage: roll.rawDamage,
+        damageMultiplier: eff.damageMultiplier,
+        bonusCritChance: eff.bonusCritChance,
+        bonusCritMultiplier: eff.bonusCritMultiplier,
+        isCrit: roll.isCrit,
+        explosionRadius: eff.radius,
+        chainsRemaining: eff.chainCount,
+        hitEnemyIds: [],
+        color: '#ff7a2b',
+        trailColor: '#ffb74d',
+      });
+    }
+
     spawnDirectionalParticles(
       state,
       player.x + Math.cos(angle) * 22,
       player.y + Math.sin(angle) * 22,
       angle,
-      0.8,
-      8,
+      0.9,
+      8 + count * 2,
       '#ffa24d',
       130,
       'spark'
@@ -509,22 +941,24 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       x: player.x,
       y: player.y,
       angle: 0,
-      radius: skill.radius,
+      radius: eff.radius,
       elapsed: 0,
       duration: 0.46,
       color: skill.color,
     });
-    addGroundDecal(state, 'frost', player.x, player.y, skill.radius * 0.72, 10);
+    addGroundDecal(state, 'frost', player.x, player.y, eff.radius * 0.72, 10);
     state.shakeIntensity = Math.max(state.shakeIntensity, 6.5);
     spawnParticles(state, player.x, player.y, 26, '#9cecff', 240, 'shard');
     spawnParticles(state, player.x, player.y, 10, '#d8f6ff', 140, 'circle');
+
+    shatterDestructiblesInRadius(state, player.x, player.y, eff.radius);
 
     for (const enemy of [...state.enemies]) {
       const dx = enemy.x - player.x;
       const dy = enemy.y - player.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= skill.radius + enemy.radius) {
-        const roll = calculateSkillDamage(player.stats, skill, enemy.armor);
+      if (dist <= eff.radius + enemy.radius) {
+        const roll = calculateSkillDamage(player.stats, skill, enemy.armor, Math.random, dmgOverrides);
         enemy.chillTimer = Math.max(enemy.chillTimer, 2.8);
         damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 0.9);
       }
@@ -562,8 +996,9 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
 
     player.x = currX;
     player.y = currY;
-    player.invulnTimer = Math.max(player.invulnTimer, 0.28);
+    player.invulnTimer = Math.max(player.invulnTimer, 0.3);
     player.moveTarget = null;
+    updateFogOfWar(state.world, player.x, player.y, 7);
 
     addGroundDecal(state, 'scorch', currX, currY, 34, 12);
 
@@ -579,12 +1014,13 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       color: skill.color,
     });
 
-    // Scorch enemies near landing point
+    shatterDestructiblesInRadius(state, player.x, player.y, eff.radius);
+
     for (const enemy of [...state.enemies]) {
       const dx = enemy.x - player.x;
       const dy = enemy.y - player.y;
-      if (Math.hypot(dx, dy) <= skill.radius + enemy.radius) {
-        const roll = calculateSkillDamage(player.stats, skill, enemy.armor);
+      if (Math.hypot(dx, dy) <= eff.radius + enemy.radius) {
+        const roll = calculateSkillDamage(player.stats, skill, enemy.armor, Math.random, dmgOverrides);
         damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 1.0);
       }
     }
@@ -602,7 +1038,6 @@ export function updateGameState(state: GameState, rawDt: number, input: InputSta
   const dt = Math.min(0.05, Math.max(0, rawDt));
   if (state.paused) return;
 
-  // Brief tactile hitstop freeze-frame on heavy crits / elite kills
   if (state.hitstopTimer > 0) {
     state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
     if (state.shakeIntensity > 0) {
@@ -627,8 +1062,8 @@ export function updateGameState(state: GameState, rawDt: number, input: InputSta
   }
 
   updatePlayer(state, dt, input);
-  updateWavesAndSpawning(state, dt);
   updateEnemies(state, dt);
+  updateBossTelegraphs(state, dt);
   updateProjectiles(state, dt);
 
   // Smooth camera follow
@@ -661,7 +1096,15 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
     }
   }
 
-  // Drain skill input buffer if cooldown just finished
+  // Active Shrine buffs
+  for (let i = player.activeBuffs.length - 1; i >= 0; i--) {
+    player.activeBuffs[i].remaining -= dt;
+    if (player.activeBuffs[i].remaining <= 0) {
+      player.activeBuffs.splice(i, 1);
+    }
+  }
+
+  // Drain skill input buffer
   if (player.bufferedSkill) {
     player.bufferedSkill.timer -= dt;
     const buffered = player.bufferedSkill;
@@ -692,8 +1135,7 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
     const len = Math.hypot(dirX, dirY);
     dirX /= len;
     dirY /= len;
-  } else if (input.mouseLeftHeld && !input.shiftHeld && !state.hoveredLootId) {
-    // Hold-to-move smoothly toward cursor
+  } else if (input.mouseLeftHeld && !input.shiftHeld && !state.hoveredLootId && !state.hoveredGemId) {
     const dx = input.cursorWorld.x - player.x;
     const dy = input.cursorWorld.y - player.y;
     const dist = Math.hypot(dx, dy);
@@ -714,25 +1156,34 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
     }
   }
 
-  // Pending loot auto-pickup when arriving close
+  // Pending loot / gem auto-pickup when arriving close
   if (player.pendingLootId) {
     const loot = state.groundLoot.find((g) => g.id === player.pendingLootId);
-    if (!loot) {
+    const gem = state.groundGems.find((g) => g.id === player.pendingLootId);
+    if (!loot && !gem) {
       player.pendingLootId = null;
-    } else if (Math.hypot(loot.x - player.x, loot.y - player.y) <= 78) {
+    } else if (loot && Math.hypot(loot.x - player.x, loot.y - player.y) <= 80) {
       pickupGroundLoot(state, loot.id);
+      player.pendingLootId = null;
+      player.moveTarget = null;
+    } else if (gem && Math.hypot(gem.x - player.x, gem.y - player.y) <= 80) {
+      pickupGroundGem(state, gem.id);
       player.pendingLootId = null;
       player.moveTarget = null;
     }
   }
 
-  player.vx = dirX * player.stats.moveSpeed;
-  player.vy = dirY * player.stats.moveSpeed;
+  const frenzySpeedMult = player.activeBuffs.some((b) => b.kind === 'frenzy') ? 1.25 : 1;
+  player.vx = dirX * player.stats.moveSpeed * frenzySpeedMult;
+  player.vy = dirY * player.stats.moveSpeed * frenzySpeedMult;
 
   const moveMag = Math.hypot(player.vx, player.vy);
   if (moveMag > 10) {
     player.walkPhase += dt * (moveMag / 24);
   }
+
+  const prevTileX = Math.floor(player.x / state.world.tileSize);
+  const prevTileY = Math.floor(player.y / state.world.tileSize);
 
   const nextPos = resolveWorldCollision(
     {
@@ -745,134 +1196,75 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
   player.x = nextPos.x;
   player.y = nextPos.y;
 
-  // Always face cursor for crisp ARPG aiming
+  const currTileX = Math.floor(player.x / state.world.tileSize);
+  const currTileY = Math.floor(player.y / state.world.tileSize);
+  if (currTileX !== prevTileX || currTileY !== prevTileY) {
+    updateFogOfWar(state.world, player.x, player.y, 7);
+  }
+
+  // Auto-activate shrines / open chests when walking directly onto them
+  for (const shrine of state.shrines) {
+    if (!shrine.used && Math.hypot(shrine.x - player.x, shrine.y - player.y) <= 44) {
+      activateShrine(state, shrine);
+    }
+  }
+  for (const chest of state.chests) {
+    if (!chest.opened && Math.hypot(chest.x - player.x, chest.y - player.y) <= 44) {
+      openChest(state, chest);
+    }
+  }
+
   player.facing = Math.atan2(input.cursorWorld.y - player.y, input.cursorWorld.x - player.x);
 
-  // Hold right-click to continuously cast Fireball when off cooldown
-  if (input.mouseRightHeld && player.skillCooldowns.fireball <= 0 && player.mana >= SKILLS.fireball.manaCost) {
+  const fbEff = getEffectiveSkill(state, 'fireball');
+  if (input.mouseRightHeld && player.skillCooldowns.fireball <= 0 && player.mana >= fbEff.manaCost) {
     castSkill(state, 'fireball', input.cursorWorld);
   }
-  // Hold Shift + LMB to spam Cleave in place
   if (input.mouseLeftHeld && input.shiftHeld && player.skillCooldowns.cleave <= 0) {
     castSkill(state, 'cleave', input.cursorWorld);
   }
 }
 
-function updateWavesAndSpawning(state: GameState, dt: number): void {
-  if (state.waveState === 'active') {
-    if (state.enemiesToSpawn > 0) {
-      state.spawnTimer -= dt;
-      if (state.spawnTimer <= 0) {
-        const isLastOfWave = state.enemiesToSpawn === 1;
-        const spawnElite = isLastOfWave || (state.wave >= 3 && Math.random() < 0.14);
-        const kind = pickEnemyKindForWave(state.wave, spawnElite);
-        spawnWaveEnemy(state, kind, spawnElite);
-        state.enemiesToSpawn -= 1;
-        state.spawnTimer = Math.max(0.55, 1.85 - state.wave * 0.11);
-      }
-    } else if (state.enemies.length === 0) {
-      // Wave cleared!
-      state.waveState = 'intermission';
-      state.waveTimer = 4.0;
-      state.waveBannerText = `WAVE ${state.wave} CLEARED`;
-      state.waveBannerTimer = 2.8;
-      // Grant a small bonus heal & flask charge on wave clear
-      state.player.lifeFlask.charges = Math.min(
-        state.player.lifeFlask.maxCharges,
-        state.player.lifeFlask.charges + 1
-      );
-      state.player.manaFlask.charges = Math.min(
-        state.player.manaFlask.maxCharges,
-        state.player.manaFlask.charges + 1
-      );
-    }
-  } else {
-    state.waveTimer -= dt;
-    if (state.waveTimer <= 0) {
-      state.wave += 1;
-      state.waveState = 'active';
-      state.enemiesToSpawn = 5 + state.wave * 2;
-      state.spawnTimer = 0.5;
-      state.waveBannerText = `WAVE ${state.wave} — HORDE AWAKENS`;
-      state.waveBannerTimer = 3.0;
-    }
-  }
-}
-
-function pickEnemyKindForWave(wave: number, isElite: boolean): EnemyKind {
-  const r = Math.random();
-  if (isElite && wave >= 2) {
-    return r < 0.55 ? 'brute' : r < 0.8 ? 'archer' : 'thrall';
-  }
-  if (wave === 1) {
-    return r < 0.72 ? 'thrall' : 'archer';
-  }
-  if (r < 0.48) return 'thrall';
-  if (r < 0.78) return 'archer';
-  return 'brute';
-}
-
-function spawnWaveEnemy(
+function spawnRoomEnemy(
   state: GameState,
   kind: EnemyKind,
   isElite: boolean,
-  explicitX?: number,
-  explicitY?: number
+  spawnX: number,
+  spawnY: number,
+  roomId?: number
 ): void {
-  const { player, world, wave } = state;
-  let spawnX = explicitX ?? player.x;
-  let spawnY = explicitY ?? player.y;
-
-  if (explicitX === undefined || explicitY === undefined) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 420 + Math.random() * 260;
-      const candidateX = player.x + Math.cos(angle) * dist;
-      const candidateY = player.y + Math.sin(angle) * dist;
-      const clamped = resolveWorldCollision({ x: candidateX, y: candidateY }, 26, world);
-      if (
-        !pointHitsObstacle(clamped.x, clamped.y, 24, world) &&
-        Math.hypot(clamped.x - player.x, clamped.y - player.y) > 260
-      ) {
-        spawnX = clamped.x;
-        spawnY = clamped.y;
-        break;
-      }
-    }
-  }
-
-  const waveScale = 1 + (wave - 1) * 0.22;
+  const floorScale = 1 + (state.floor - 1) * 0.32;
 
   let baseName = 'Risen Thrall';
   let radius = 16;
-  let maxLife = 44 * waveScale;
-  let damage = 11 * waveScale;
-  let armor = 8 * waveScale;
-  let moveSpeed = 116 + Math.min(45, wave * 4);
+  let maxLife = 44 * floorScale;
+  let damage = 11 * floorScale;
+  let armor = 8 * floorScale;
+  let moveSpeed = 116 + Math.min(45, state.floor * 5);
   let attackRange = 36;
   let attackCooldown = 1.15;
-  let xpValue = 22 + wave * 4;
+  let xpValue = 22 + state.floor * 5;
 
   if (kind === 'archer') {
     baseName = 'Bone Archer';
     radius = 15;
-    maxLife = 32 * waveScale;
-    damage = 13 * waveScale;
-    armor = 5 * waveScale;
-    moveSpeed = 104 + Math.min(35, wave * 3);
+    maxLife = 32 * floorScale;
+    damage = 13 * floorScale;
+    armor = 5 * floorScale;
+    moveSpeed = 104 + Math.min(35, state.floor * 4);
     attackRange = 300;
     attackCooldown = 1.85;
-    xpValue = 28 + wave * 5;
+    xpValue = 28 + state.floor * 6;
   } else if (kind === 'brute') {
     baseName = 'Crypt Brute';
     radius = 23;
-    maxLife = 92 * waveScale;
-    damage = 19 * waveScale;
-    armor = 26 * waveScale;
-    moveSpeed = 84 + Math.min(28, wave * 3);
+    maxLife = 92 * floorScale;
+    damage = 19 * floorScale;
+    armor = 26 * floorScale;
+    moveSpeed = 84 + Math.min(28, state.floor * 4);
     attackRange = 46;
     attackCooldown = 1.65;
-    xpValue = 45 + wave * 8;
+    xpValue = 45 + state.floor * 9;
   }
 
   const eliteModifiers: EliteModifier[] = [];
@@ -883,7 +1275,7 @@ function spawnWaveEnemy(
     radius += 4;
     xpValue = Math.round(xpValue * 2.5);
 
-    const modCount = wave >= 3 ? 2 : 1;
+    const modCount = state.floor >= 2 ? 2 : 1;
     const pool = [...ALL_ELITE_MODS];
     for (let i = 0; i < modCount && pool.length > 0; i++) {
       const idx = Math.floor(Math.random() * pool.length);
@@ -908,6 +1300,7 @@ function spawnWaveEnemy(
     kind,
     name: baseName,
     isElite,
+    roomId,
     eliteModifiers,
     x: spawnX,
     y: spawnY,
@@ -944,9 +1337,34 @@ function updateEnemies(state: GameState, dt: number): void {
     const dx = player.x - enemy.x;
     const dy = player.y - enemy.y;
     const dist = Math.hypot(dx, dy) || 1;
+
+    // Only aggro monsters when player is within reasonable room proximity (unless already damaged)
+    const aggroRange = enemy.isBoss ? 560 : 460;
+    const isAggroed = enemy.isBoss
+      ? Boolean(enemy.bossAwakened) || dist <= aggroRange || enemy.life < enemy.maxLife
+      : dist <= aggroRange || enemy.life < enemy.maxLife;
+
+    if (enemy.isBoss && isAggroed && !enemy.bossAwakened) {
+      enemy.bossAwakened = true;
+      state.waveBannerText = 'MALAKOR, THE ASHEN WARDEN AWAKENS';
+      state.waveBannerTimer = 3.2;
+      state.soundEvents.push({ kind: 'bossTelegraph' });
+    }
+
+    if (!isAggroed) {
+      // Still decay knockback if any
+      applyEnemyKnockbackAndCollision(state, enemy, dt);
+      continue;
+    }
+
     enemy.facing = Math.atan2(dy, dx);
 
-    const speedMult = enemy.chillTimer > 0 ? 0.55 : 1;
+    // Boss special phase & telegraph AI
+    if (enemy.isBoss) {
+      updateBossBehavior(state, enemy, dt, dx, dy, dist);
+    }
+
+    const speedMult = (enemy.chillTimer > 0 ? 0.55 : 1) * (enemy.bossPhase === 2 ? 1.18 : 1);
     let moveDirX = 0;
     let moveDirY = 0;
 
@@ -955,7 +1373,6 @@ function updateEnemies(state: GameState, dt: number): void {
         moveDirX = dx / dist;
         moveDirY = dy / dist;
       } else if (dist < 145) {
-        // Kite away slightly when player gets too close
         moveDirX = -dx / dist;
         moveDirY = -dy / dist;
       }
@@ -984,33 +1401,9 @@ function updateEnemies(state: GameState, dt: number): void {
     enemy.vx = (moveDirX + sepX * 0.8) * enemy.moveSpeed * speedMult;
     enemy.vy = (moveDirY + sepY * 0.8) * enemy.moveSpeed * speedMult;
 
-    const totalVx = enemy.vx + enemy.knockbackVx;
-    const totalVy = enemy.vy + enemy.knockbackVy;
+    applyEnemyKnockbackAndCollision(state, enemy, dt);
 
-    // Exponentially decay knockback impulse
-    const kbDecay = Math.exp(-14 * dt);
-    enemy.knockbackVx *= kbDecay;
-    enemy.knockbackVy *= kbDecay;
-    if (Math.abs(enemy.knockbackVx) < 4) enemy.knockbackVx = 0;
-    if (Math.abs(enemy.knockbackVy) < 4) enemy.knockbackVy = 0;
-
-    const walkSpeed = Math.hypot(enemy.vx, enemy.vy);
-    if (walkSpeed > 8) {
-      enemy.walkPhase += dt * (walkSpeed / (enemy.kind === 'brute' ? 28 : 20));
-    }
-
-    const resolved = resolveWorldCollision(
-      {
-        x: enemy.x + totalVx * dt,
-        y: enemy.y + totalVy * dt,
-      },
-      enemy.radius,
-      state.world
-    );
-    enemy.x = resolved.x;
-    enemy.y = resolved.y;
-
-    // Attack logic
+    // Standard melee/ranged attack logic
     if (dist <= enemy.attackRange + player.radius && enemy.attackTimer <= 0) {
       enemy.attackTimer = enemy.attackCooldown;
       if (enemy.kind === 'archer') {
@@ -1034,6 +1427,222 @@ function updateEnemies(state: GameState, dt: number): void {
       } else {
         damagePlayer(state, enemy.damage, enemy);
       }
+    }
+  }
+}
+
+function applyEnemyKnockbackAndCollision(state: GameState, enemy: Enemy, dt: number): void {
+  const totalVx = enemy.vx + enemy.knockbackVx;
+  const totalVy = enemy.vy + enemy.knockbackVy;
+
+  const kbDecay = Math.exp(-14 * dt);
+  enemy.knockbackVx *= kbDecay;
+  enemy.knockbackVy *= kbDecay;
+  if (Math.abs(enemy.knockbackVx) < 4) enemy.knockbackVx = 0;
+  if (Math.abs(enemy.knockbackVy) < 4) enemy.knockbackVy = 0;
+
+  const walkSpeed = Math.hypot(enemy.vx, enemy.vy);
+  if (walkSpeed > 8) {
+    enemy.walkPhase += dt * (walkSpeed / (enemy.kind === 'brute' || enemy.isBoss ? 28 : 20));
+  }
+
+  const resolved = resolveWorldCollision(
+    {
+      x: enemy.x + totalVx * dt,
+      y: enemy.y + totalVy * dt,
+    },
+    enemy.radius,
+    state.world
+  );
+  enemy.x = resolved.x;
+  enemy.y = resolved.y;
+}
+
+function updateBossBehavior(
+  state: GameState,
+  boss: Enemy,
+  dt: number,
+  dx: number,
+  dy: number,
+  dist: number
+): void {
+  // Phase 2 transition at < 50% HP
+  if (boss.bossPhase !== 2 && boss.life < boss.maxLife * 0.5) {
+    boss.bossPhase = 2;
+    state.waveBannerText = 'MALAKOR ENTERS PHASE II — ASHEN FURY';
+    state.waveBannerTimer = 3.2;
+    state.shakeIntensity = Math.max(state.shakeIntensity, 10);
+    state.soundEvents.push({ kind: 'bossTelegraph' });
+    spawnParticles(state, boss.x, boss.y, 34, '#ff4d2e', 240, 'spark');
+  }
+
+  boss.bossAttackTimer = (boss.bossAttackTimer ?? 1.5) - dt;
+  if (boss.bossAttackTimer > 0) return;
+
+  const phase2 = boss.bossPhase === 2;
+  const pattern = (boss.bossPatternIndex ?? 0) % (phase2 ? 3 : 2);
+  boss.bossPatternIndex = (boss.bossPatternIndex ?? 0) + 1;
+  boss.bossAttackTimer = phase2 ? 2.4 : 3.2;
+
+  const angleToPlayer = Math.atan2(dy, dx);
+  state.soundEvents.push({ kind: 'bossTelegraph' });
+
+  if (pattern === 0) {
+    // 1. Crimson Slam (Circle AoE telegraph centered on player's position)
+    const slamX = dist < 320 ? state.player.x : boss.x + Math.cos(angleToPlayer) * 180;
+    const slamY = dist < 320 ? state.player.y : boss.y + Math.sin(angleToPlayer) * 180;
+    state.bossTelegraphs.push({
+      id: uid('tel'),
+      bossId: boss.id,
+      kind: 'slam',
+      x: slamX,
+      y: slamY,
+      angle: 0,
+      radius: 132,
+      length: 0,
+      width: 0,
+      elapsed: 0,
+      duration: phase2 ? 0.92 : 1.1,
+      damage: Math.round(boss.damage * 1.65),
+      detonated: false,
+    });
+  } else if (pattern === 1) {
+    // 2. Sunder Wave (Directional line/cone telegraph)
+    state.bossTelegraphs.push({
+      id: uid('tel'),
+      bossId: boss.id,
+      kind: 'sunder',
+      x: boss.x,
+      y: boss.y,
+      angle: angleToPlayer,
+      radius: 0,
+      length: 340,
+      width: 78,
+      elapsed: 0,
+      duration: phase2 ? 0.85 : 1.0,
+      damage: Math.round(boss.damage * 1.45),
+      detonated: false,
+    });
+  } else {
+    // 3. Phase 2 — Ashen Nova / Barrage (radial fire orb volley)
+    state.bossTelegraphs.push({
+      id: uid('tel'),
+      bossId: boss.id,
+      kind: 'nova',
+      x: boss.x,
+      y: boss.y,
+      angle: angleToPlayer,
+      radius: 155,
+      length: 0,
+      width: 0,
+      elapsed: 0,
+      duration: 0.9,
+      damage: Math.round(boss.damage * 1.15),
+      detonated: false,
+    });
+  }
+}
+
+export function updateBossTelegraphs(state: GameState, dt: number): void {
+  for (let i = state.bossTelegraphs.length - 1; i >= 0; i--) {
+    const t = state.bossTelegraphs[i];
+    t.elapsed += dt;
+
+    if (!t.detonated && t.elapsed >= t.duration) {
+      t.detonated = true;
+      detonateBossTelegraph(state, t);
+      state.bossTelegraphs.splice(i, 1);
+    }
+  }
+}
+
+function detonateBossTelegraph(state: GameState, t: BossTelegraph): void {
+  const { player } = state;
+  state.soundEvents.push({ kind: 'bossSlam' });
+  state.shakeIntensity = Math.max(state.shakeIntensity, 9.5);
+
+  if (t.kind === 'slam') {
+    state.effects.push({
+      id: uid('fx'),
+      kind: 'bossSlam',
+      x: t.x,
+      y: t.y,
+      angle: 0,
+      radius: t.radius,
+      elapsed: 0,
+      duration: 0.5,
+      color: '#ff3b28',
+    });
+    addGroundDecal(state, 'scorch', t.x, t.y, t.radius * 0.78, 16);
+    spawnParticles(state, t.x, t.y, 28, '#ff5938', 240, 'spark');
+
+    if (Math.hypot(player.x - t.x, player.y - t.y) <= t.radius + player.radius) {
+      damagePlayer(state, t.damage);
+    }
+  } else if (t.kind === 'sunder') {
+    state.effects.push({
+      id: uid('fx'),
+      kind: 'bossSunder',
+      x: t.x,
+      y: t.y,
+      angle: t.angle,
+      radius: t.length,
+      elapsed: 0,
+      duration: 0.45,
+      color: '#ff6a28',
+    });
+    for (let step = 1; step <= 5; step++) {
+      const sx = t.x + Math.cos(t.angle) * ((t.length * step) / 5);
+      const sy = t.y + Math.sin(t.angle) * ((t.length * step) / 5);
+      addGroundDecal(state, 'scorch', sx, sy, 32, 12);
+      spawnParticles(state, sx, sy, 8, '#ff7d38', 160, 'spark');
+    }
+
+    // Oriented box hit check along sunder line
+    const relX = player.x - t.x;
+    const relY = player.y - t.y;
+    const cosA = Math.cos(t.angle);
+    const sinA = Math.sin(t.angle);
+    const along = relX * cosA + relY * sinA;
+    const perp = Math.abs(-relX * sinA + relY * cosA);
+    if (along >= 0 && along <= t.length + player.radius && perp <= t.width * 0.5 + player.radius) {
+      damagePlayer(state, t.damage);
+    }
+  } else if (t.kind === 'nova') {
+    state.effects.push({
+      id: uid('fx'),
+      kind: 'bossSlam',
+      x: t.x,
+      y: t.y,
+      angle: 0,
+      radius: t.radius,
+      elapsed: 0,
+      duration: 0.45,
+      color: '#ff4824',
+    });
+    spawnParticles(state, t.x, t.y, 26, '#ff8e3c', 220, 'spark');
+
+    // Launch radial fire orb barrage (12 orbs)
+    const orbCount = 12;
+    const orbSpeed = 300;
+    for (let k = 0; k < orbCount; k++) {
+      const a = t.angle + (k / orbCount) * Math.PI * 2;
+      state.projectiles.push({
+        id: uid('bproj'),
+        owner: 'enemy',
+        x: t.x + Math.cos(a) * 32,
+        y: t.y + Math.sin(a) * 32,
+        vx: Math.cos(a) * orbSpeed,
+        vy: Math.sin(a) * orbSpeed,
+        radius: 8,
+        lifeTime: 0,
+        maxLifeTime: 1.85,
+        damage: t.damage,
+        isCrit: false,
+        explosionRadius: 0,
+        color: '#ff5226',
+        trailColor: '#ff9d42',
+      });
     }
   }
 }
@@ -1064,14 +1673,37 @@ function updateProjectiles(state: GameState, dt: number): void {
     const hitObstacle = pointHitsObstacle(p.x, p.y, p.radius, world);
 
     if (p.owner === 'player') {
-      let hitEnemy = false;
+      let hitEnemy: Enemy | null = null;
       for (const enemy of [...enemies]) {
+        if (p.hitEnemyIds?.includes(enemy.id)) continue;
         if (Math.hypot(enemy.x - p.x, enemy.y - p.y) <= enemy.radius + p.radius) {
-          hitEnemy = true;
+          hitEnemy = enemy;
           break;
         }
       }
-      if (hitEnemy || hitObstacle || p.lifeTime >= p.maxLifeTime) {
+
+      if (hitEnemy) {
+        detonatePlayerProjectile(state, p);
+        p.hitEnemyIds = p.hitEnemyIds ?? [];
+        p.hitEnemyIds.push(hitEnemy.id);
+
+        if ((p.chainsRemaining ?? 0) > 0) {
+          // Chain to nearest unhit enemy within 260px
+          const nextTarget = findNearestChainTarget(state, p.x, p.y, p.hitEnemyIds, 260);
+          if (nextTarget) {
+            p.chainsRemaining = (p.chainsRemaining ?? 1) - 1;
+            const speed = Math.hypot(p.vx, p.vy) || 560;
+            const a = Math.atan2(nextTarget.y - p.y, nextTarget.x - p.x);
+            p.vx = Math.cos(a) * speed;
+            p.vy = Math.sin(a) * speed;
+            p.lifeTime = 0;
+          } else {
+            remove = true;
+          }
+        } else {
+          remove = true;
+        }
+      } else if (hitObstacle || p.lifeTime >= p.maxLifeTime) {
         detonatePlayerProjectile(state, p);
         remove = true;
       }
@@ -1090,6 +1722,26 @@ function updateProjectiles(state: GameState, dt: number): void {
   }
 }
 
+function findNearestChainTarget(
+  state: GameState,
+  x: number,
+  y: number,
+  excludeIds: string[],
+  maxRange: number
+): Enemy | null {
+  let best: Enemy | null = null;
+  let bestDist = maxRange;
+  for (const enemy of state.enemies) {
+    if (excludeIds.includes(enemy.id)) continue;
+    const d = Math.hypot(enemy.x - x, enemy.y - y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = enemy;
+    }
+  }
+  return best;
+}
+
 function detonatePlayerProjectile(state: GameState, p: GameState['projectiles'][number]): void {
   state.soundEvents.push({ kind: 'fireballExplode', isCrit: p.isCrit });
   state.effects.push({
@@ -1104,16 +1756,30 @@ function detonatePlayerProjectile(state: GameState, p: GameState['projectiles'][
     color: '#ff6a2b',
   });
   addGroundDecal(state, 'scorch', p.x, p.y, p.explosionRadius * 0.65, 14);
-  spawnParticles(state, p.x, p.y, 22, '#ff9842', 220, 'spark');
-  spawnParticles(state, p.x, p.y, 10, '#3a2d2b', 80, 'smoke');
+  spawnParticles(state, p.x, p.y, 20, '#ff9842', 220, 'spark');
+  spawnParticles(state, p.x, p.y, 8, '#3a2d2b', 80, 'smoke');
   state.shakeIntensity = Math.max(state.shakeIntensity, p.isCrit ? 8.5 : 5.5);
 
+  shatterDestructiblesInRadius(state, p.x, p.y, p.explosionRadius);
+
   const fireballSkill = SKILLS.fireball;
+  const overrides = {
+    damageMultiplier: p.damageMultiplier ?? fireballSkill.damageMultiplier,
+    bonusCritChance: p.bonusCritChance ?? 0,
+    bonusCritMultiplier: p.bonusCritMultiplier ?? 0,
+  };
+
   for (const enemy of [...state.enemies]) {
     const dx = enemy.x - p.x;
     const dy = enemy.y - p.y;
     if (Math.hypot(dx, dy) <= p.explosionRadius + enemy.radius) {
-      const roll = calculateSkillDamage(state.player.stats, fireballSkill, enemy.armor);
+      const roll = calculateSkillDamage(
+        state.player.stats,
+        fireballSkill,
+        enemy.armor,
+        Math.random,
+        overrides
+      );
       damageEnemy(state, enemy, roll.amount, roll.isCrit || p.isCrit, dx, dy, 1.35);
     }
   }
@@ -1131,11 +1797,10 @@ export function damageEnemy(
   enemy.life -= amount;
   enemy.hitFlashTimer = 0.14;
 
-  // Punchy directional knockback impulse + small immediate nudge
   const dist = Math.hypot(dirX, dirY) || 1;
   const nx = dirX / dist;
   const ny = dirY / dist;
-  const weightResist = enemy.kind === 'brute' ? 0.45 : enemy.isElite ? 0.7 : 1.0;
+  const weightResist = enemy.isBoss ? 0.15 : enemy.kind === 'brute' ? 0.45 : enemy.isElite ? 0.7 : 1.0;
   const critBoost = isCrit ? 1.35 : 1.0;
   const impulse = 240 * weightResist * critBoost * knockbackScale;
   enemy.knockbackVx += nx * impulse;
@@ -1162,7 +1827,6 @@ export function damageEnemy(
     isCrit ? 1.34 : 1.0
   );
 
-  // Directional impact sparks / blood spray
   const hitAngle = Math.atan2(ny, nx);
   spawnDirectionalParticles(
     state,
@@ -1203,36 +1867,34 @@ function killEnemy(state: GameState, enemy: Enemy): void {
   state.kills += 1;
   state.soundEvents.push({ kind: 'enemyKill', isElite: enemy.isElite });
 
-  // Death shatter / dissolve burst & persistent blood splatter
   state.effects.push({
     id: uid('fx'),
     kind: 'deathBurst',
     x: enemy.x,
     y: enemy.y,
     angle: enemy.facing,
-    radius: enemy.radius * 1.9,
+    radius: enemy.radius * (enemy.isBoss ? 2.6 : 1.9),
     elapsed: 0,
-    duration: 0.36,
-    color: enemy.isElite ? '#ffd15c' : enemy.kind === 'archer' ? '#b88ae6' : '#a8262e',
+    duration: enemy.isBoss ? 0.65 : 0.36,
+    color: enemy.isBoss ? '#ff6a28' : enemy.isElite ? '#ffd15c' : enemy.kind === 'archer' ? '#b88ae6' : '#a8262e',
   });
   addGroundDecal(state, 'blood', enemy.x, enemy.y, enemy.radius * 1.25, 18);
   spawnParticles(
     state,
     enemy.x,
     enemy.y,
-    enemy.isElite ? 26 : 14,
-    enemy.isElite ? '#ffcb47' : '#a8242c',
-    185,
+    enemy.isBoss ? 48 : enemy.isElite ? 26 : 14,
+    enemy.isBoss ? '#ff8e3c' : enemy.isElite ? '#ffcb47' : '#a8242c',
+    enemy.isBoss ? 250 : 185,
     'shard'
   );
   spawnParticles(state, enemy.x, enemy.y, 7, '#2a222b', 70, 'smoke');
 
-  if (enemy.isElite) {
-    state.shakeIntensity = Math.max(state.shakeIntensity, 8.5);
+  if (enemy.isElite || enemy.isBoss) {
+    state.shakeIntensity = Math.max(state.shakeIntensity, enemy.isBoss ? 12 : 8.5);
     triggerHitstop(state, 0.042);
   }
 
-  // Refill flask charges every 2 kills (or on elite kill)
   if (state.kills % 2 === 0 || enemy.isElite) {
     state.player.lifeFlask.charges = Math.min(
       state.player.lifeFlask.maxCharges,
@@ -1244,18 +1906,44 @@ function killEnemy(state: GameState, enemy: Enemy): void {
     );
   }
 
-  // Grant XP & check level up
   grantXp(state, enemy.xpValue, enemy.x, enemy.y);
 
-  // Loot drop: guaranteed on first kill & elites, 45% on normal monsters
-  const shouldDrop = state.kills === 1 || enemy.isElite || Math.random() < 0.45;
+  if (enemy.isBoss) {
+    state.bossSlain = true;
+    state.bossTelegraphs = state.bossTelegraphs.filter((t) => t.bossId !== enemy.id);
+    state.waveBannerText = 'MALAKOR VANQUISHED — DESCENT PORTAL OPENED';
+    state.waveBannerTimer = 4.2;
+
+    // Guaranteed 2 Rare/Unique Boss items + 1 Support Gem
+    dropItemAt(state, generateBossLootItem(state.floor), enemy.x - 36, enemy.y + 18);
+    dropItemAt(state, generateBossLootItem(state.floor), enemy.x + 36, enemy.y + 18);
+    dropGemAt(state, rollRandomSupportGem(), enemy.x, enemy.y - 34);
+
+    // Open Descent Portal in Boss Chamber
+    const bossRoom = state.world.dungeon?.rooms.find((r) => r.kind === 'boss');
+    state.portal = {
+      x: bossRoom ? bossRoom.cx : enemy.x,
+      y: bossRoom ? bossRoom.cy - 80 : enemy.y - 60,
+      active: true,
+      targetFloor: state.floor + 1,
+    };
+    return;
+  }
+
+  // Standard & Elite Loot drops
+  const shouldDrop = state.kills === 1 || enemy.isElite || Math.random() < 0.42;
   if (shouldDrop) {
     const item = generateLootItem({
       isElite: enemy.isElite,
-      wave: state.wave,
-      itemLevel: Math.max(1, state.wave),
+      wave: state.floor,
+      itemLevel: Math.max(1, state.floor),
     });
     dropItemAt(state, item, enemy.x, enemy.y);
+  }
+
+  // Elites have a strong chance to drop a Support Gem
+  if (enemy.isElite && Math.random() < 0.55) {
+    dropGemAt(state, rollRandomSupportGem(), enemy.x + 24, enemy.y - 20);
   }
 }
 
@@ -1271,6 +1959,18 @@ function dropItemAt(state: GameState, item: Item, x: number, y: number): void {
   state.soundEvents.push({ kind: 'lootDrop', rarity: item.rarity });
 }
 
+function dropGemAt(state: GameState, gem: SupportGemItem, x: number, y: number): void {
+  const pos = resolveWorldCollision({ x, y }, 14, state.world);
+  state.groundGems.push({
+    id: uid('ggem'),
+    gem,
+    x: pos.x,
+    y: pos.y,
+    dropTime: state.time,
+  });
+  state.soundEvents.push({ kind: 'gemDrop' });
+}
+
 function grantXp(state: GameState, amount: number, x: number, y: number): void {
   const { player } = state;
   player.xp += amount;
@@ -1282,7 +1982,6 @@ function grantXp(state: GameState, amount: number, x: number, y: number): void {
     player.passivePoints += 1;
     player.xpToNext = xpRequiredForLevel(player.level);
     recalculatePlayerStats(state);
-    // Full restore on level up
     player.life = player.stats.maxLife;
     player.mana = player.stats.maxMana;
 

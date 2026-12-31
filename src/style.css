@@ -1135,3 +1135,408 @@ body,
 .controls-list strong {
   color: var(--gold-bright);
 }
+
+/* === 2.5D DUAL CANVAS STACK === */
+#overlay-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* === UNIQUE RARITY === */
+.rarity-border-unique {
+  border-color: #e87830 !important;
+}
+.rarity-glow-unique {
+  box-shadow: 0 0 12px rgba(232, 120, 48, 0.35), inset 0 0 8px rgba(232, 120, 48, 0.18);
+}
+.rarity-text-unique {
+  color: #ff9c54 !important;
+}
+.arpg-tooltip.tooltip-unique {
+  border-color: #e87830;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 160, 88, 0.2),
+    0 12px 36px rgba(0, 0, 0, 0.96),
+    0 0 18px rgba(232, 120, 48, 0.26);
+}
+.tt-header.rarity-unique {
+  background: linear-gradient(180deg, #4f220d, #2c1206);
+  color: #ff9c54;
+}
+
+/* === TOOLTIP EQUIPPED COMPARISON === */
+.tt-compare-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tt-compare-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #c8c2d4;
+}
+.tt-delta-pos {
+  color: #62e088;
+  font-weight: 700;
+}
+.tt-delta-neg {
+  color: #ff6b72;
+  font-weight: 700;
+}
+
+/* === ACTIVE SHRINE BUFFS === */
+.hud-buffs {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.buff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: rgba(14, 16, 28, 0.88);
+  border: 1px solid #5a8ed8;
+  color: #9be8ff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+.buff-pill.buff-brutality {
+  border-color: #e86b38;
+  color: #ffb178;
+}
+
+/* === BOSS HEALTH BAR === */
+.boss-bar {
+  width: 470px;
+  max-width: 76vw;
+  background: linear-gradient(180deg, rgba(26, 12, 16, 0.95), rgba(12, 8, 14, 0.95));
+  border: 1.5px solid #a8322e;
+  border-radius: 7px;
+  padding: 8px 14px 10px;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.9),
+    0 0 24px rgba(210, 42, 32, 0.28);
+  margin-bottom: 6px;
+}
+.boss-bar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+}
+.boss-name {
+  font-family: Georgia, serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #ffd0a0;
+}
+.boss-phase {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(135, 32, 28, 0.45);
+  border: 1px solid rgba(220, 90, 68, 0.6);
+  color: #ffab8c;
+}
+.boss-phase.phase-two {
+  background: rgba(196, 36, 22, 0.72);
+  border-color: #ff9c54;
+  color: #fff2d6;
+  box-shadow: 0 0 12px rgba(255, 76, 38, 0.55);
+}
+.boss-hp-track {
+  position: relative;
+  height: 15px;
+  background: #14090c;
+  border: 1px solid #6b2626;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.boss-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #7d121a, #cf262e, #f05a32);
+  transition: width 0.1s linear;
+}
+.boss-hp-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff4e8;
+  text-shadow: 0 1px 2px #000;
+}
+
+/* === SKILL BAR LINKED GEM PIPS === */
+.skill-link-pips {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: flex;
+  gap: 3px;
+  z-index: 3;
+}
+.gem-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 5px currentColor;
+}
+.gem-pip-green {
+  background: #49e082;
+  color: #49e082;
+}
+.gem-pip-blue {
+  background: #4da6ff;
+  color: #4da6ff;
+}
+.gem-pip-red {
+  background: #ff5858;
+  color: #ff5858;
+}
+.gem-badge {
+  background: #2b6cb0 !important;
+  color: #e6f4ff !important;
+}
+
+/* === SKILL & SUPPORT GEMS PANEL === */
+.gem-panel {
+  width: 420px;
+}
+.gem-status-hint {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  padding: 8px 12px;
+  background: rgba(18, 16, 28, 0.85);
+  border-bottom: 1px solid rgba(130, 105, 68, 0.35);
+  line-height: 1.35;
+}
+.gem-status-hint.has-selection {
+  color: #8ee8ff;
+  background: rgba(16, 36, 52, 0.9);
+}
+.gem-skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gem-skill-card {
+  background: rgba(16, 13, 24, 0.92);
+  border: 1px solid rgba(120, 98, 66, 0.55);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.gem-skill-card.is-compatible {
+  border-color: #62d4ff;
+  box-shadow: 0 0 12px rgba(98, 212, 255, 0.22);
+}
+.gem-skill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gem-skill-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gem-skill-icon {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #14101c;
+  border: 1px solid #6e5a3d;
+  border-radius: 5px;
+}
+.gem-skill-name {
+  font-family: Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+.gem-skill-stats {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  margin-top: 1px;
+}
+.gem-sockets-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.gem-socket {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid #594b3a;
+  background: radial-gradient(circle at 35% 30%, #242030, #0d0b14);
+  color: #8f889e;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, border-color 0.15s ease;
+}
+.gem-socket:hover {
+  transform: scale(1.08);
+  border-color: var(--gold-bright);
+}
+.gem-socket.can-accept {
+  border-color: #62e0ff;
+  box-shadow: 0 0 10px rgba(98, 224, 255, 0.5);
+}
+.gem-socket.filled.gem-color-green {
+  background: radial-gradient(circle at 35% 30%, #44c472, #144d2a);
+  border-color: #7ef2a6;
+  color: #f0fff5;
+}
+.gem-socket.filled.gem-color-blue {
+  background: radial-gradient(circle at 35% 30%, #428ee6, #143266);
+  border-color: #8ac4ff;
+  color: #f0f8ff;
+}
+.gem-socket.filled.gem-color-red {
+  background: radial-gradient(circle at 35% 30%, #d94646, #5e1414);
+  border-color: #ff9494;
+  color: #fff2f2;
+}
+.gem-link-bar {
+  width: 8px;
+  height: 3px;
+  background: #463a2c;
+}
+.gem-link-bar.active {
+  background: #e8be54;
+  box-shadow: 0 0 6px rgba(232, 190, 84, 0.7);
+}
+.gem-stash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.gem-stash-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(110, 94, 72, 0.55);
+  background: rgba(18, 15, 26, 0.92);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+.gem-stash-item:hover {
+  border-color: var(--gold-bright);
+}
+.gem-stash-item.selected {
+  border-color: #62e0ff;
+  background: rgba(20, 44, 62, 0.95);
+  box-shadow: 0 0 12px rgba(98, 224, 255, 0.3);
+}
+.gem-stash-item.socketed {
+  opacity: 0.85;
+}
+.gem-orb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+}
+.gem-orb-green {
+  background: radial-gradient(circle at 35% 30%, #7ef2a6, #1d7a42);
+}
+.gem-orb-blue {
+  background: radial-gradient(circle at 35% 30%, #8ac4ff, #1d4e9e);
+}
+.gem-orb-red {
+  background: radial-gradient(circle at 35% 30%, #ff9494, #9e1d1d);
+}
+.gem-stash-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.gem-stash-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gem-stash-meta {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+/* === MINIMAP (CORNER & TAB OVERLAY MODE) === */
+.minimap-container {
+  position: fixed;
+  z-index: 14;
+  pointer-events: none;
+  border-radius: 7px;
+  overflow: hidden;
+  transition: opacity 0.15s ease;
+}
+.minimap-container.mode-corner {
+  top: 58px;
+  right: 16px;
+  border: 1.5px solid rgba(140, 114, 72, 0.72);
+  background: rgba(10, 9, 16, 0.74);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
+}
+.minimap-container.mode-overlay {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -52%);
+  border: 1.5px solid rgba(196, 160, 94, 0.55);
+  background: rgba(10, 9, 16, 0.25);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.55);
+}
+.minimap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 9px;
+  font-family: Georgia, serif;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--gold-bright);
+  background: rgba(16, 13, 24, 0.78);
+  border-bottom: 1px solid rgba(130, 105, 68, 0.4);
+}
+.minimap-hint {
+  font-family: system-ui, sans-serif;
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #d6cee0;
+}
+#minimap-canvas {
+  display: block;
+}

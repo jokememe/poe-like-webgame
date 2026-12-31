@@ -36,7 +36,7 @@ export interface CharacterStats {
   armor: number;
 }
 
-export type ItemRarity = 'normal' | 'magic' | 'rare';
+export type ItemRarity = 'normal' | 'magic' | 'rare' | 'unique';
 
 export type EquipmentSlot = 'weapon' | 'armor' | 'ring' | 'amulet';
 
@@ -77,6 +77,8 @@ export interface PassiveNode {
 
 export type SkillId = 'cleave' | 'fireball' | 'frostNova' | 'flameDash';
 
+export type SkillTag = 'attack' | 'spell' | 'aoe' | 'projectile' | 'movement';
+
 export interface SkillDefinition {
   id: SkillId;
   name: string;
@@ -89,9 +91,57 @@ export interface SkillDefinition {
   range: number;
   radius: number;
   color: string;
+  tags?: SkillTag[];
 }
 
-export type EnemyKind = 'thrall' | 'archer' | 'brute';
+export type SupportGemKind =
+  | 'lmp'
+  | 'incAoe'
+  | 'chain'
+  | 'spellEcho'
+  | 'incCrit'
+  | 'brutality';
+
+export type GemColor = 'red' | 'green' | 'blue';
+
+export interface SupportGemDefinition {
+  kind: SupportGemKind;
+  name: string;
+  shortName: string;
+  color: GemColor;
+  description: string;
+  manaMultiplier: number;
+  damageMultiplier?: number;
+  aoeMultiplier?: number;
+  cooldownMultiplier?: number;
+  extraProjectiles?: number;
+  chainCount?: number;
+  flatCritChance?: number;
+  flatCritMultiplier?: number;
+  compatibleTags: SkillTag[]; // empty => compatible with all skills
+}
+
+export interface SupportGemItem {
+  id: string;
+  kind: SupportGemKind;
+}
+
+export type SkillLinks = Record<SkillId, (string | null)[]>;
+
+export interface EffectiveSkillStats {
+  skill: SkillDefinition;
+  manaCost: number;
+  cooldown: number;
+  damageMultiplier: number;
+  radius: number;
+  projectileCount: number;
+  chainCount: number;
+  bonusCritChance: number;
+  bonusCritMultiplier: number;
+  linkedGemKinds: SupportGemKind[];
+}
+
+export type EnemyKind = 'thrall' | 'archer' | 'brute' | 'boss';
 
 export type EliteModifier = 'hasted' | 'armored' | 'deadly' | 'vampiric';
 
@@ -100,6 +150,13 @@ export interface Enemy {
   kind: EnemyKind;
   name: string;
   isElite: boolean;
+  isBoss?: boolean;
+  bossTitle?: string;
+  bossPhase?: 1 | 2;
+  bossAwakened?: boolean;
+  bossAttackTimer?: number;
+  bossPatternIndex?: number;
+  roomId?: number;
   eliteModifiers: EliteModifier[];
   x: number;
   y: number;
@@ -123,6 +180,22 @@ export interface Enemy {
   facing: number;
 }
 
+export interface BossTelegraph {
+  id: string;
+  bossId: string;
+  kind: 'slam' | 'sunder' | 'nova';
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  length: number;
+  width: number;
+  elapsed: number;
+  duration: number;
+  damage: number;
+  detonated: boolean;
+}
+
 export interface Projectile {
   id: string;
   owner: 'player' | 'enemy';
@@ -135,8 +208,13 @@ export interface Projectile {
   lifeTime: number;
   maxLifeTime: number;
   damage: number;
+  damageMultiplier?: number;
+  bonusCritChance?: number;
+  bonusCritMultiplier?: number;
   isCrit: boolean;
   explosionRadius: number;
+  chainsRemaining?: number;
+  hitEnemyIds?: string[];
   color: string;
   trailColor: string;
 }
@@ -150,7 +228,11 @@ export interface VisualEffect {
     | 'dashTrail'
     | 'levelUp'
     | 'flask'
-    | 'deathBurst';
+    | 'deathBurst'
+    | 'bossSlam'
+    | 'bossSunder'
+    | 'shrinePulse'
+    | 'propBreak';
   x: number;
   y: number;
   angle: number;
@@ -184,6 +266,14 @@ export type SoundEvent =
   | { kind: 'enemyCrit' }
   | { kind: 'enemyKill'; isElite: boolean }
   | { kind: 'lootDrop'; rarity: ItemRarity }
+  | { kind: 'gemDrop' }
+  | { kind: 'gemSocket' }
+  | { kind: 'propBreak' }
+  | { kind: 'shrineActivate' }
+  | { kind: 'chestOpen' }
+  | { kind: 'bossTelegraph' }
+  | { kind: 'bossSlam' }
+  | { kind: 'portalDescend' }
   | { kind: 'levelUp' }
   | { kind: 'flask' }
   | { kind: 'uiClick' };
@@ -229,6 +319,15 @@ export interface GroundLoot {
   screenBounds?: { x: number; y: number; w: number; h: number };
 }
 
+export interface GroundGem {
+  id: string;
+  gem: SupportGemItem;
+  x: number;
+  y: number;
+  dropTime: number;
+  screenBounds?: { x: number; y: number; w: number; h: number };
+}
+
 export interface FlaskState {
   charges: number;
   maxCharges: number;
@@ -250,6 +349,89 @@ export interface Brazier {
   x: number;
   y: number;
   phase: number;
+  color?: string;
+}
+
+export type DungeonRoomKind = 'entrance' | 'hall' | 'shrine' | 'treasure' | 'boss';
+
+export interface DungeonRoom {
+  id: number;
+  kind: DungeonRoomKind;
+  name: string;
+  // Tile coordinates (inclusive top-left, width/height in tiles)
+  tx: number;
+  ty: number;
+  tw: number;
+  th: number;
+  // World-space center
+  cx: number;
+  cy: number;
+  depth: number;
+  neighbors: number[];
+}
+
+export interface DoorwayArch {
+  x: number;
+  y: number;
+  orientation: 'horizontal' | 'vertical';
+}
+
+export interface DestructibleProp {
+  id: string;
+  kind: 'barrel' | 'urn';
+  x: number;
+  y: number;
+  radius: number;
+  broken: boolean;
+}
+
+export type ShrineKind = 'frenzy' | 'brutality' | 'replenishment';
+
+export interface DungeonShrine {
+  id: string;
+  kind: ShrineKind;
+  name: string;
+  x: number;
+  y: number;
+  used: boolean;
+}
+
+export interface DungeonChest {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  opened: boolean;
+  isRare: boolean;
+}
+
+export interface DungeonPortal {
+  x: number;
+  y: number;
+  active: boolean;
+  targetFloor: number;
+}
+
+export interface ActiveBuff {
+  id: string;
+  kind: ShrineKind;
+  name: string;
+  remaining: number;
+  duration: number;
+}
+
+export interface DungeonMetadata {
+  floor: number;
+  cols: number;
+  rows: number;
+  /** 0 = solid wall/void, 1 = walkable floor */
+  grid: Uint8Array;
+  /** 0 = unexplored, 1 = explored (shrouded), 2 = currently visible */
+  fog: Uint8Array;
+  rooms: DungeonRoom[];
+  archways: DoorwayArch[];
+  entranceRoomId: number;
+  bossRoomId: number;
 }
 
 export interface WorldMap {
@@ -259,6 +441,7 @@ export interface WorldMap {
   wallThickness: number;
   obstacles: Obstacle[];
   braziers: Brazier[];
+  dungeon?: DungeonMetadata;
 }
 
 export interface PlayerState {
@@ -281,6 +464,9 @@ export interface PlayerState {
   allocatedPassives: string[];
   equipment: EquipmentMap;
   inventory: Item[];
+  supportGems: SupportGemItem[];
+  skillLinks: SkillLinks;
+  activeBuffs: ActiveBuff[];
   stats: CharacterStats;
   skillCooldowns: Record<SkillId, number>;
   bufferedSkill: BufferedSkill | null;
@@ -297,26 +483,35 @@ export interface GameState {
   time: number;
   paused: boolean;
   hitstopTimer: number;
+  floor: number;
   wave: number;
   waveState: 'active' | 'intermission';
   waveTimer: number;
   enemiesToSpawn: number;
   spawnTimer: number;
   kills: number;
+  bossSlain: boolean;
   waveBannerText: string;
   waveBannerTimer: number;
   camera: Vec2;
   shakeIntensity: number;
   player: PlayerState;
   enemies: Enemy[];
+  bossTelegraphs: BossTelegraph[];
+  destructibles: DestructibleProp[];
+  shrines: DungeonShrine[];
+  chests: DungeonChest[];
+  portal: DungeonPortal | null;
   projectiles: Projectile[];
   effects: VisualEffect[];
   decals: GroundDecal[];
   particles: Particle[];
   floatingTexts: FloatingText[];
   groundLoot: GroundLoot[];
+  groundGems: GroundGem[];
   soundEvents: SoundEvent[];
   hoveredEnemyId: string | null;
   hoveredLootId: string | null;
+  hoveredGemId: string | null;
   world: WorldMap;
 }
