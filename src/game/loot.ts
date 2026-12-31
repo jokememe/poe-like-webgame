@@ -414,3 +414,49 @@ export function createStarterWeapon(): Item {
     affixes: [],
   };
 }
+
+const UNIQUE_BOSS_NAMES: Record<EquipmentSlot, string[]> = {
+  weapon: ["Malakor's Ashen Greatsword", 'Cinderbrand, Bane of Crypts', 'Soulreaver Edge'],
+  armor: ['Shroud of the Ashen Warden', 'Obsidian Dreadplate'],
+  ring: ['Signet of Eternal Embers', 'Malakor\'s Blood Coil'],
+  amulet: ['Heart of the Undying Crypt', 'Ashen Eye Talisman'],
+};
+
+export function generateBossLootItem(
+  floor: number,
+  rng: () => number = Math.random
+): Item {
+  const slot = pickOne(ALL_SLOTS, rng);
+  const isUnique = rng() < 0.65;
+  const item = generateLootItem({
+    slot,
+    rarity: 'rare',
+    itemLevel: floor + 2,
+    wave: floor + 2,
+    rng,
+  });
+
+  if (isUnique) {
+    item.rarity = 'unique';
+    item.name = pickOne(UNIQUE_BOSS_NAMES[slot], rng);
+    // Boost affix rolls for Unique-tier feel
+    item.affixes = item.affixes.map((affix) => {
+      const boostedVal =
+        affix.modifier.type === 'percent' ||
+        affix.modifier.stat === 'critChance' ||
+        affix.modifier.stat === 'critMultiplier' ||
+        affix.modifier.stat === 'lifeRegen' ||
+        affix.modifier.stat === 'manaRegen'
+          ? Number((affix.modifier.value * 1.25).toFixed(3))
+          : Math.round(affix.modifier.value * 1.25);
+      const modifier = { ...affix.modifier, value: boostedVal };
+      return {
+        ...affix,
+        modifier,
+        label: formatModifierText(modifier),
+      };
+    });
+  }
+
+  return item;
+}

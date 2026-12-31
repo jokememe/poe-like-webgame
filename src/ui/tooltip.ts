@@ -1,4 +1,48 @@
-import type { Item, PassiveNode, SkillDefinition } from '../game/types';
+import { SUPPORT_GEMS } from '../game/gems';
+import type {
+  EffectiveSkillStats,
+  Item,
+  PassiveNode,
+  SkillDefinition,
+  StatKey,
+  SupportGemDefinition,
+} from '../game/types';
+
+const STAT_LABELS: Record<StatKey, string> = {
+  maxLife: 'Max Life',
+  maxMana: 'Max Mana',
+  lifeRegen: 'Life Regen',
+  manaRegen: 'Mana Regen',
+  attackDamage: 'Attack Dmg',
+  spellDamage: 'Spell Dmg',
+  critChance: 'Crit Chance',
+  critMultiplier: 'Crit Mult',
+  moveSpeed: 'Move Speed',
+  armor: 'Armor',
+};
+
+function summarizeItemStats(item: Item): Partial<Record<StatKey, number>> {
+  const map: Partial<Record<StatKey, number>> = {};
+  const all = item.implicit ? [item.implicit, ...item.affixes] : item.affixes;
+  for (const a of all) {
+    const k = a.modifier.stat;
+    // Scale percent modifiers for clear display deltas
+    const val = a.modifier.type === 'percent' ? a.modifier.value * 100 : a.modifier.value;
+    map[k] = (map[k] ?? 0) + val;
+  }
+  return map;
+}
+
+function formatDelta(stat: StatKey, delta: number): string {
+  const sign = delta > 0 ? '+' : '';
+  if (stat === 'critChance' || stat === 'critMultiplier') {
+    return `${sign}${Math.round(delta * 100)}%`;
+  }
+  if (stat === 'lifeRegen' || stat === 'manaRegen') {
+    return `${sign}${delta.toFixed(1)}/s`;
+  }
+  return `${sign}${Math.round(delta)}`;
+}
 
 export class TooltipController {
   private el: HTMLDivElement;
@@ -9,7 +53,13 @@ export class TooltipController {
     root.appendChild(this.el);
   }
 
-  public showItem(item: Item, clientX: number, clientY: number, hintText?: string): void {
+  public showItem(
+    item: Item,
+    clientX: number,
+    clientY: number,
+    hintText?: string,
+    equippedCompare?: Item | null
+  ): void {
     const rarityClass = `rarity-${item.rarity}`;
     const rarityLabel = item.rarity.toUpperCase();
     const slotLabel = item.slot.charAt(0).toUpperCase() + item.slot.slice(1);
@@ -19,6 +69,32 @@ export class TooltipController {
     const affixesHtml = item.affixes
       .map((a) => `<div class="tt-affix">${escapeHtml(a.label)}</div>`)
       .join('');
+
+    let compareHtml = '';
+    if (equippedCompare && equippedCompare.id !== item.id) {
+      const hoveredStats = summarizeItemStats(item);
+      const eqStats = summarizeItemStats(equippedCompare);
+      const keys = Array.from(
+        new Set([...Object.keys(hoveredStats), ...Object.keys(eqStats)])
+      ) as StatKey[];
+      const rows = keys
+        .map((k) => {
+          const diff = (hoveredStats[k] ?? 0) - (eqStats[k] ?? 0);
+          if (Math.abs(diff) < 0.001) return '';
+          const cls = diff > 0 ? 'tt-delta-pos' : 'tt-delta-neg';
+          return `<div class="tt-compare-row"><span>${STAT_LABELS[k]}</span><span class="${cls}">${formatDelta(k, diff)}</span></div>`;
+        })
+        .filter(Boolean)
+        .join('');
+
+      if (rows) {
+        compareHtml = `
+          <div class="tt-divider"></div>
+          <div class="tt-section-label">Vs Equipped (${escapeHtml(equippedCompare.name)})</div>
+          <div class="tt-compare-list">${rows}</div>
+        `;
+      }
+    }
 
     this.el.className = `arpg-tooltip tooltip-${item.rarity}`;
     this.el.innerHTML = `
@@ -31,23 +107,66 @@ export class TooltipController {
         ${implicitHtml}
         ${item.implicit && item.affixes.length > 0 ? '<div class="tt-divider"></div>' : ''}
         ${item.affixes.length > 0 ? `<div class="tt-section-label">Explicit Modifiers</div>${affixesHtml}` : ''}
+        ${compareHtml}
         ${hintText ? `<div class="tt-hint">${escapeHtml(hintText)}</div>` : ''}
       </div>
     `;
     this.position(clientX, clientY);
   }
 
-  public showSkill(skill: SkillDefinition, clientX: number, clientY: number): void {
+  public showSupportGem(
+    gem: SupportGemDefinition,
+    clientX: number,
+    clientY: number,
+    hintText?: string
+  ): void {
+    const colorClass = gem.color === 'green' ? 'gem-tt-green' : gem.color === 'red' ? 'gem-tt-red' : 'gem-tt-blue';
+    const tags = gem.compatibleTags.length > 0 ? gem.compatibleTags.join(', ').toUpperCase() : 'ALL SKILLS';
+    this.el.className = `arpg-tooltip tooltip-gem ${colorClass}`;
+    this.el.innerHTML = `
+      <div class="tt-header rarity-magic">
+        <div class="tt-title">${escapeHtml(gem.name)}</div>
+        <div class="tt-subtitle">Support Gem · Supports: ${escapeHtml(tags)}</div>
+      </div>
+      <div class="tt-body">
+        <div class="tt-desc">${escapeHtml(gem.description)}</div>
+        <div class="tt-divider"></div>
+        <div class="tt-affix">Mana Cost Multiplier: ${Math.round(gem.manaMultiplier * 100)}%</div>
+        ${hintText ? `<div class="tt-hint">${escapeHtml(hintText)}</div>` : ''}
+      </div>
+    `;
+    this.position(clientX, clientY);
+  }
+
+  public showSkill(
+    skill: SkillDefinition,
+    clientX: number,
+    clientY: number,
+    eff?: EffectiveSkillStats
+  ): void {
+    const mana = eff ? eff.manaCost : skill.manaCost;
+    const cd = eff ? eff.cooldown : skill.cooldown;
+    const dmgPct = Math.round((eff ? eff.damageMultiplier : skill.damageMultiplier) * 100);
+    const linkedHtml =
+      eff && eff.linkedGemKinds.length > 0
+        ? `<div class="tt-divider"></div><div class="tt-section-label">Linked Supports</div>${eff.linkedGemKinds
+            .map((k) => `<div class="tt-implicit">◆ ${escapeHtml(SUPPORT_GEMS[k].name)}</div>`)
+            .join('')}`
+        : '';
+
     this.el.className = 'arpg-tooltip tooltip-magic';
     this.el.innerHTML = `
       <div class="tt-header rarity-magic">
         <div class="tt-title">${escapeHtml(skill.name)} <span class="tt-key">[${escapeHtml(skill.hotkey)}]</span></div>
-        <div class="tt-subtitle">${skill.damageType === 'attack' ? 'Attack Skill' : 'Spell Skill'} · Mana: ${skill.manaCost} · CD: ${skill.cooldown}s</div>
+        <div class="tt-subtitle">${skill.damageType === 'attack' ? 'Attack Skill' : 'Spell Skill'} · Mana: ${mana} · CD: ${cd}s</div>
       </div>
       <div class="tt-body">
         <div class="tt-desc">${escapeHtml(skill.description)}</div>
         <div class="tt-divider"></div>
-        <div class="tt-affix">Deals ${Math.round(skill.damageMultiplier * 100)}% of ${skill.damageType === 'attack' ? 'Attack' : 'Spell'} Damage</div>
+        <div class="tt-affix">Deals ${dmgPct}% of ${skill.damageType === 'attack' ? 'Attack' : 'Spell'} Damage</div>
+        ${eff && eff.projectileCount > 1 ? `<div class="tt-affix">Fires ${eff.projectileCount} Projectiles in a Fan</div>` : ''}
+        ${eff && eff.chainCount > 0 ? `<div class="tt-affix">Chains to +${eff.chainCount} Nearby Targets</div>` : ''}
+        ${linkedHtml}
       </div>
     `;
     this.position(clientX, clientY);
