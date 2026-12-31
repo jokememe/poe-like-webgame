@@ -170,7 +170,13 @@ export class InventoryPanel {
           this.callbacks.onDropItem(item.id);
         });
         cell.addEventListener('mousemove', (e) =>
-          this.tooltip.showItem(item, e.clientX, e.clientY, 'Left-click to equip · Right-click to drop')
+          this.tooltip.showItem(
+            item,
+            e.clientX,
+            e.clientY,
+            'Left-click to equip · Right-click to drop',
+            player.equipment[item.slot]
+          )
         );
         cell.addEventListener('mouseleave', () => this.tooltip.hide());
       }

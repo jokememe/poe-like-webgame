@@ -74,11 +74,18 @@ export function calculateArmorMitigation(rawDamage: number, armor: number): numb
   return Math.min(0.85, Math.max(0, mitigation));
 }
 
+export interface SkillDamageOverrides {
+  damageMultiplier?: number;
+  bonusCritChance?: number;
+  bonusCritMultiplier?: number;
+}
+
 export function calculateSkillDamage(
   attackerStats: CharacterStats,
   skill: SkillDefinition,
   targetArmor: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  overrides?: SkillDamageOverrides
 ): DamageRollResult {
   const baseStat =
     skill.damageType === 'attack'
@@ -87,10 +94,14 @@ export function calculateSkillDamage(
 
   // Natural +/- 10% damage variance
   const variance = 0.9 + rng() * 0.2;
-  const isCrit = rng() < attackerStats.critChance;
-  const critFactor = isCrit ? attackerStats.critMultiplier : 1;
+  const effCritChance = Math.min(0.95, attackerStats.critChance + (overrides?.bonusCritChance ?? 0));
+  const effCritMult = attackerStats.critMultiplier + (overrides?.bonusCritMultiplier ?? 0);
+  const effDamageMult = overrides?.damageMultiplier ?? skill.damageMultiplier;
 
-  const rawDamage = baseStat * skill.damageMultiplier * variance * critFactor;
+  const isCrit = rng() < effCritChance;
+  const critFactor = isCrit ? effCritMult : 1;
+
+  const rawDamage = baseStat * effDamageMult * variance * critFactor;
   const mitigatedFraction = calculateArmorMitigation(rawDamage, targetArmor);
   const amount = Math.max(1, Math.round(rawDamage * (1 - mitigatedFraction)));
 

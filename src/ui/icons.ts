@@ -110,6 +110,18 @@ export const HUD_SVG_ICONS = {
       <path d="M3.5 7.5 L7 7.5 L11 4 L11 16 L7 12.5 L3.5 12.5 Z" fill="#7a6d62" stroke="#2c2420" stroke-width="0.9"/>
       <path d="M13.5 7.2 L17.5 12.8 M17.5 7.2 L13.5 12.8" stroke="#e05656" stroke-width="1.7" stroke-linecap="round"/>
     </svg>`,
+  gems: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M10 2.5 L16.5 7.2 L14 16.5 L6 16.5 L3.5 7.2 Z" fill="#253b4a" stroke="#62d4ff" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M10 2.5 L10 16.5 M3.5 7.2 L16.5 7.2" stroke="#9be8ff" stroke-width="0.9" opacity="0.7"/>
+      <circle cx="10" cy="9.5" r="2" fill="#e9c46a"/>
+    </svg>`,
+  map: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M3 5 L7.5 3.5 L12.5 5.5 L17 4 L17 15 L12.5 16.5 L7.5 14.5 L3 16 Z" fill="#231c2c" stroke="#c9a15a" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M7.5 3.5 L7.5 14.5 M12.5 5.5 L12.5 16.5" stroke="#c9a15a" stroke-width="1" opacity="0.65"/>
+      <circle cx="10" cy="9.8" r="1.6" fill="#ff5a42"/>
+    </svg>`,
 };
 
 export const GLOBE_FILIGREE_SVG = `

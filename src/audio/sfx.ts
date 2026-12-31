@@ -81,6 +81,30 @@ export class SoundEngine {
         case 'lootDrop':
           this.playLootDrop(ctx, event.rarity);
           break;
+        case 'gemDrop':
+          this.playGemChime(ctx, true);
+          break;
+        case 'gemSocket':
+          this.playGemChime(ctx, false);
+          break;
+        case 'propBreak':
+          this.playPropBreak(ctx);
+          break;
+        case 'shrineActivate':
+          this.playShrineActivate(ctx);
+          break;
+        case 'chestOpen':
+          this.playChestOpen(ctx);
+          break;
+        case 'bossTelegraph':
+          this.playBossTelegraph(ctx);
+          break;
+        case 'bossSlam':
+          this.playBossSlam(ctx);
+          break;
+        case 'portalDescend':
+          this.playShrineActivate(ctx);
+          break;
         case 'levelUp':
           this.playLevelUp(ctx);
           break;
@@ -363,23 +387,25 @@ export class SoundEngine {
 
   private playLootDrop(ctx: AudioContext, rarity: ItemRarity): void {
     const now = ctx.currentTime;
-    // PoE-inspired metallic chime; Rare drops play a rich ascending harmonic chord
+    // PoE-inspired metallic chime; Rare/Unique drops play a rich ascending harmonic chord
     const notes =
-      rarity === 'rare'
-        ? [880, 1108.7, 1318.5, 1760]
-        : rarity === 'magic'
-          ? [740, 1108.7]
-          : [587.3];
+      rarity === 'unique'
+        ? [523.25, 659.25, 783.99, 1046.5, 1567.98]
+        : rarity === 'rare'
+          ? [880, 1108.7, 1318.5, 1760]
+          : rarity === 'magic'
+            ? [740, 1108.7]
+            : [587.3];
 
     notes.forEach((freq, i) => {
       const t0 = now + i * 0.045;
       const osc = ctx.createOscillator();
-      osc.type = rarity === 'rare' ? 'triangle' : 'sine';
+      osc.type = rarity === 'rare' || rarity === 'unique' ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq, t0);
 
       const gain = ctx.createGain();
-      const peak = rarity === 'rare' ? 0.11 : rarity === 'magic' ? 0.08 : 0.055;
-      const dur = rarity === 'rare' ? 0.45 : 0.24;
+      const peak = rarity === 'unique' ? 0.14 : rarity === 'rare' ? 0.11 : rarity === 'magic' ? 0.08 : 0.055;
+      const dur = rarity === 'unique' ? 0.6 : rarity === 'rare' ? 0.45 : 0.24;
       gain.gain.setValueAtTime(0.001, t0);
       gain.gain.linearRampToValueAtTime(peak, t0 + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
@@ -388,6 +414,105 @@ export class SoundEngine {
       osc.start(t0);
       osc.stop(t0 + dur + 0.02);
     });
+  }
+
+  private playGemChime(ctx: AudioContext, isDrop: boolean): void {
+    const now = ctx.currentTime;
+    const notes = isDrop ? [1046.5, 1318.5, 1567.98] : [659.25, 987.77];
+    notes.forEach((freq, i) => {
+      const t0 = now + i * 0.04;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.09, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
+
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.32);
+    });
+  }
+
+  private playPropBreak(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(620, now);
+    filter.Q.value = 1.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.15);
+  }
+
+  private playShrineActivate(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    [392, 587.33, 783.99].forEach((freq, i) => {
+      const t0 = now + i * 0.06;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.1, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.58);
+    });
+  }
+
+  private playChestOpen(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.16);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  private playBossTelegraph(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(95, now);
+    osc.frequency.linearRampToValueAtTime(145, now + 0.35);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(360, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.12, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(filter).connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
+  private playBossSlam(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(26, now + 0.48);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.52);
   }
 
   private playLevelUp(ctx: AudioContext): void {
