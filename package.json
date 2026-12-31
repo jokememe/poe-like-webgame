@@ -1,0 +1,19 @@
+{
+  "name": "ashen-path-arpg",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A classic dark top-down ARPG MVP inspired by Path of Exile",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  }
+}
