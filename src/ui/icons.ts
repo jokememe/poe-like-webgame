@@ -122,6 +122,18 @@ export const HUD_SVG_ICONS = {
       <path d="M7.5 3.5 L7.5 14.5 M12.5 5.5 L12.5 16.5" stroke="#c9a15a" stroke-width="1" opacity="0.65"/>
       <circle cx="10" cy="9.8" r="1.6" fill="#ff5a42"/>
     </svg>`,
+  keyboard: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <rect x="2" y="4.5" width="16" height="11" rx="2" fill="#231c2c" stroke="#e9c46a" stroke-width="1.3"/>
+      <rect x="4.5" y="7" width="2" height="1.8" rx="0.4" fill="#e9c46a"/>
+      <rect x="7.5" y="7" width="2" height="1.8" rx="0.4" fill="#e9c46a"/>
+      <rect x="10.5" y="7" width="2" height="1.8" rx="0.4" fill="#e9c46a"/>
+      <rect x="13.5" y="7" width="2" height="1.8" rx="0.4" fill="#e9c46a"/>
+      <rect x="4.5" y="10" width="2" height="1.8" rx="0.4" fill="#c9a15a"/>
+      <rect x="7.5" y="10" width="5" height="1.8" rx="0.4" fill="#c9a15a"/>
+      <rect x="13.5" y="10" width="2" height="1.8" rx="0.4" fill="#c9a15a"/>
+      <rect x="6" y="12.8" width="8" height="1.4" rx="0.5" fill="#e9c46a" opacity="0.85"/>
+    </svg>`,
 };
 
 export function createGlobeBezelSvg(kind: 'life' | 'mana'): string {

@@ -23,6 +23,7 @@ import {
   type InputState,
 } from './game/engine';
 import { SUPPORT_GEMS } from './game/gems';
+import { KeybindStore } from './game/keybinds';
 import type { GameState, SkillId } from './game/types';
 import {
   ThreeRenderer,
@@ -50,6 +51,7 @@ const renderer = new ThreeRenderer(canvas, overlayCanvas);
 const minimap = new MinimapView(minimapRoot);
 const tooltip = new TooltipController(tooltipRoot);
 const sound = new SoundEngine();
+const keybinds = new KeybindStore();
 
 // Expose read/test hook for verification tooling
 (window as unknown as { __ASHEN_STATE__?: () => GameState }).__ASHEN_STATE__ = () => state;
@@ -140,7 +142,8 @@ const hud = new HudView(
       syncPauseState();
     },
   },
-  tooltip
+  tooltip,
+  keybinds
 );
 
 const inventoryPanel = new InventoryPanel(
@@ -216,9 +219,87 @@ const passiveTreePanel = new PassiveTreePanel(
 
 // === INPUT HANDLING ===
 window.addEventListener('resize', () => renderer.resize());
+window.addEventListener('blur', () => {
+  pressedKeys.clear();
+  mouseLeftHeld = false;
+  mouseRightHeld = false;
+});
+
+function toggleInventoryPanel(): void {
+  const next = !inventoryPanel.isOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+    gemPanel.setOpen(false);
+  }
+  inventoryPanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function toggleGemsPanel(): void {
+  const next = !gemPanel.isOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+    inventoryPanel.setOpen(false);
+  }
+  gemPanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function togglePassivesPanel(): void {
+  const next = !passiveTreePanel.isOpen();
+  if (next) {
+    inventoryPanel.setOpen(false);
+    gemPanel.setOpen(false);
+    hud.setHelpOpen(false);
+  }
+  passiveTreePanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function toggleHelpPanel(): void {
+  const next = !hud.isHelpOpen();
+  if (next) passiveTreePanel.setOpen(false);
+  hud.setHelpOpen(next);
+  syncPauseState();
+}
+
+function toggleAudioMute(): void {
+  const muted = sound.toggleMute();
+  hud.setMuted(muted);
+  if (!muted) {
+    sound.unlock();
+    sound.play({ kind: 'uiClick' });
+  }
+}
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+
+  // Intercept all key presses while capturing a new keybind
+  if (hud.isCapturingKeybind()) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    hud.handleKeyCapture(code);
+    return;
+  }
+
+  // Allow native interaction inside form controls (e.g. preset dropdown) except Escape
+  if (
+    e.target instanceof HTMLSelectElement ||
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement
+  ) {
+    if (code === 'Escape') {
+      (e.target as HTMLElement).blur();
+      if (hud.isHelpOpen()) {
+        hud.setHelpOpen(false);
+        syncPauseState();
+      }
+    }
+    return;
+  }
+
   if (
     ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)
   ) {
@@ -229,64 +310,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.repeat) return;
 
-  if (code === 'Tab') {
-    minimap.toggleOverlay();
-    sound.play({ kind: 'uiClick' });
-    return;
-  }
-
-  if (code === 'KeyI') {
-    const next = !inventoryPanel.isOpen();
-    if (next) {
-      passiveTreePanel.setOpen(false);
-      gemPanel.setOpen(false);
-    }
-    inventoryPanel.setOpen(next, state);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyK') {
-    const next = !gemPanel.isOpen();
-    if (next) {
-      passiveTreePanel.setOpen(false);
-      inventoryPanel.setOpen(false);
-    }
-    gemPanel.setOpen(next, state);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyP' || code === 'KeyT') {
-    const next = !passiveTreePanel.isOpen();
-    if (next) {
-      inventoryPanel.setOpen(false);
-      gemPanel.setOpen(false);
-      hud.setHelpOpen(false);
-    }
-    passiveTreePanel.setOpen(next, state);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyH') {
-    const next = !hud.isHelpOpen();
-    if (next) passiveTreePanel.setOpen(false);
-    hud.setHelpOpen(next);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyM') {
-    const muted = sound.toggleMute();
-    hud.setMuted(muted);
-    if (!muted) {
-      sound.unlock();
-      sound.play({ kind: 'uiClick' });
-    }
-    return;
-  }
-
+  // Escape is reserved for closing open panels/overlays
   if (code === 'Escape') {
     if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
     else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
@@ -297,20 +321,63 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  const action = keybinds.getActionForCode(code);
+  if (!action) return;
+
+  switch (action) {
+    case 'toggleMinimap':
+      minimap.toggleOverlay();
+      sound.play({ kind: 'uiClick' });
+      return;
+    case 'toggleInventory':
+      toggleInventoryPanel();
+      return;
+    case 'toggleGems':
+      toggleGemsPanel();
+      return;
+    case 'togglePassives':
+      togglePassivesPanel();
+      return;
+    case 'toggleHelp':
+      toggleHelpPanel();
+      return;
+    case 'toggleMute':
+      toggleAudioMute();
+      return;
+    default:
+      break;
+  }
+
   if (state.paused || state.player.dead) return;
 
   const cursorWorld = renderer.screenToWorld(mouseScreenX, mouseScreenY, state);
-  if (code === 'KeyQ' || code === 'Digit1') castSkill(state, 'cleave', cursorWorld);
-  else if (code === 'Digit2') castSkill(state, 'fireball', cursorWorld);
-  else if (code === 'KeyE' || code === 'Digit3') {
-    if (!interactNearbyWorldObject(state)) {
-      castSkill(state, 'frostNova', cursorWorld);
-    }
-  } else if (code === 'Space' || code === 'KeyR' || code === 'Digit4') {
-    castSkill(state, 'flameDash', cursorWorld);
-  } else if (code === 'KeyF' || code === 'Digit5') useFlask(state, 'life');
-  else if (code === 'KeyG' || code === 'Digit6') useFlask(state, 'mana');
-  else if (code === 'KeyZ') pickupNearestLoot(state);
+  switch (action) {
+    case 'cleave':
+      castSkill(state, 'cleave', cursorWorld);
+      break;
+    case 'fireball':
+      castSkill(state, 'fireball', cursorWorld);
+      break;
+    case 'frostNova':
+      if (!interactNearbyWorldObject(state)) {
+        castSkill(state, 'frostNova', cursorWorld);
+      }
+      break;
+    case 'flameDash':
+      castSkill(state, 'flameDash', cursorWorld);
+      break;
+    case 'lifeFlask':
+      useFlask(state, 'life');
+      break;
+    case 'manaFlask':
+      useFlask(state, 'mana');
+      break;
+    case 'quickLoot':
+      pickupNearestLoot(state);
+      break;
+    default:
+      break;
+  }
 });
 
 window.addEventListener('keyup', (e) => {
@@ -475,10 +542,10 @@ function updateHoverTargets(): void {
 function buildInputState(): InputState {
   let screenX = 0;
   let screenY = 0;
-  if (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft')) screenX -= 1;
-  if (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight')) screenX += 1;
-  if (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp')) screenY -= 1;
-  if (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown')) screenY += 1;
+  if (keybinds.isActionPressed('moveLeft', pressedKeys)) screenX -= 1;
+  if (keybinds.isActionPressed('moveRight', pressedKeys)) screenX += 1;
+  if (keybinds.isActionPressed('moveUp', pressedKeys)) screenY -= 1;
+  if (keybinds.isActionPressed('moveDown', pressedKeys)) screenY += 1;
 
   // Project WASD/Arrow keys into the 45° isometric camera ground plane
   const invSqrt2 = 0.70710678;
