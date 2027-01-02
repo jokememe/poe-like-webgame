@@ -1,6 +1,57 @@
 import type { ItemRarity, SoundEvent } from '../game/types';
 
 type AudioContextCtor = typeof AudioContext;
+type ParamRamp = readonly [to: number, at: number, mode?: 'exp' | 'linear'];
+
+interface GainEnvelope {
+  gain: number;
+  attack?: number;
+  decay: number;
+  stop: number;
+}
+
+interface NoiseBurstOptions extends GainEnvelope {
+  startTime?: number;
+  filterType: BiquadFilterType;
+  freqStart: number;
+  freqRamps?: readonly ParamRamp[];
+  q?: number;
+}
+
+interface ToneOptions extends GainEnvelope {
+  startTime?: number;
+  type: OscillatorType;
+  freqStart: number;
+  freqRamps?: readonly ParamRamp[];
+  lowpassFreq?: number;
+}
+
+interface ArpeggioOptions extends GainEnvelope {
+  startTime?: number;
+  type: OscillatorType;
+  notes: readonly number[];
+  stagger: number;
+  freqRampFactor?: readonly [ratio: number, at: number, mode?: 'exp' | 'linear'];
+}
+
+function applyParamRamps(param: AudioParam, start: number, ramps: readonly ParamRamp[] | undefined, t0: number): void {
+  param.setValueAtTime(start, t0);
+  if (!ramps) return;
+  for (const [to, at, mode] of ramps) {
+    if (mode === 'linear') param.linearRampToValueAtTime(to, t0 + at);
+    else param.exponentialRampToValueAtTime(to, t0 + at);
+  }
+}
+
+function applyGainEnvelope(param: AudioParam, opts: GainEnvelope, t0: number): void {
+  if (opts.attack !== undefined) {
+    param.setValueAtTime(0.001, t0);
+    param.linearRampToValueAtTime(opts.gain, t0 + opts.attack);
+  } else {
+    param.setValueAtTime(opts.gain, t0);
+  }
+  param.exponentialRampToValueAtTime(0.001, t0 + opts.decay);
+}
 
 function resolveAudioContextCtor(): AudioContextCtor | null {
   if (typeof window === 'undefined') return null;
@@ -152,422 +203,224 @@ export class SoundEngine {
     return buffer;
   }
 
-  private playCleave(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    // Sweeping filtered noise whoosh
+  private playNoiseBurst(ctx: AudioContext, opts: NoiseBurstOptions): void {
+    const t0 = opts.startTime ?? ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.getNoiseBuffer(ctx);
 
     const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1400, now);
-    filter.frequency.exponentialRampToValueAtTime(340, now + 0.14);
-    filter.Q.value = 2.6;
+    filter.type = opts.filterType;
+    applyParamRamps(filter.frequency, opts.freqStart, opts.freqRamps, t0);
+    if (opts.q !== undefined) {
+      filter.Q.value = opts.q;
+    }
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.18, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    applyGainEnvelope(gain.gain, opts, t0);
 
     src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.17);
+    src.start(t0);
+    src.stop(t0 + opts.stop);
+  }
 
-    // Metallic blade ring accent
+  private playTone(ctx: AudioContext, opts: ToneOptions): void {
+    const t0 = opts.startTime ?? ctx.currentTime;
     const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(760, now);
-    osc.frequency.exponentialRampToValueAtTime(280, now + 0.11);
+    osc.type = opts.type;
+    applyParamRamps(osc.frequency, opts.freqStart, opts.freqRamps, t0);
 
-    const oscGain = ctx.createGain();
-    oscGain.gain.setValueAtTime(0.07, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    const gain = ctx.createGain();
+    applyGainEnvelope(gain.gain, opts, t0);
 
-    osc.connect(oscGain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.13);
+    if (opts.lowpassFreq !== undefined) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(opts.lowpassFreq, t0);
+      osc.connect(filter).connect(gain).connect(ctx.destination);
+    } else {
+      osc.connect(gain).connect(ctx.destination);
+    }
+
+    osc.start(t0);
+    osc.stop(t0 + opts.stop);
+  }
+
+  private playArpeggio(ctx: AudioContext, opts: ArpeggioOptions): void {
+    const baseTime = opts.startTime ?? ctx.currentTime;
+    opts.notes.forEach((freq, idx) => {
+      const freqRamps: ParamRamp[] | undefined = opts.freqRampFactor
+        ? [[freq * opts.freqRampFactor[0], opts.freqRampFactor[1], opts.freqRampFactor[2]]]
+        : undefined;
+      this.playTone(ctx, {
+        startTime: baseTime + idx * opts.stagger, type: opts.type, freqStart: freq, freqRamps,
+        gain: opts.gain, attack: opts.attack, decay: opts.decay, stop: opts.stop,
+      });
+    });
+  }
+
+  private playCleave(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    // Sweeping filtered noise whoosh + metallic blade ring accent
+    this.playNoiseBurst(ctx, {
+      startTime: now, filterType: 'bandpass', freqStart: 1400, freqRamps: [[340, 0.14]], q: 2.6,
+      gain: 0.18, attack: 0.02, decay: 0.16, stop: 0.17,
+    });
+    this.playTone(ctx, {
+      startTime: now, type: 'triangle', freqStart: 760, freqRamps: [[280, 0.11]],
+      gain: 0.07, decay: 0.12, stop: 0.13,
+    });
   }
 
   private playFireballCast(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.getNoiseBuffer(ctx);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(320, now);
-    filter.frequency.exponentialRampToValueAtTime(980, now + 0.11);
-    filter.frequency.exponentialRampToValueAtTime(280, now + 0.22);
-    filter.Q.value = 1.8;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.15, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
-
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.24);
+    this.playNoiseBurst(ctx, {
+      filterType: 'bandpass', freqStart: 320, freqRamps: [[980, 0.11], [280, 0.22]], q: 1.8,
+      gain: 0.15, attack: 0.03, decay: 0.23, stop: 0.24,
+    });
   }
 
   private playFireballExplode(ctx: AudioContext, isCrit: boolean): void {
     const now = ctx.currentTime;
-    // Deep sub-bass boom
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isCrit ? 135 : 110, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.32);
-
-    const oscGain = ctx.createGain();
-    oscGain.gain.setValueAtTime(isCrit ? 0.28 : 0.22, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-
-    osc.connect(oscGain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.35);
-
-    // Fiery blast roar
-    const src = ctx.createBufferSource();
-    src.buffer = this.getNoiseBuffer(ctx);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(isCrit ? 1600 : 1200, now);
-    filter.frequency.exponentialRampToValueAtTime(140, now + 0.34);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(isCrit ? 0.22 : 0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.36);
+    // Deep sub-bass boom + fiery blast roar
+    this.playTone(ctx, {
+      startTime: now, type: 'sine', freqStart: isCrit ? 135 : 110, freqRamps: [[32, 0.32]],
+      gain: isCrit ? 0.28 : 0.22, decay: 0.34, stop: 0.35,
+    });
+    this.playNoiseBurst(ctx, {
+      startTime: now, filterType: 'lowpass', freqStart: isCrit ? 1600 : 1200, freqRamps: [[140, 0.34]],
+      gain: isCrit ? 0.22 : 0.16, decay: 0.35, stop: 0.36,
+    });
   }
 
   private playFrostNova(ctx: AudioContext): void {
     const now = ctx.currentTime;
-    // Crystalline ice harmonics
-    const freqs = [1180, 1568, 2093, 2637];
-    freqs.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      const t0 = now + idx * 0.022;
-      osc.frequency.setValueAtTime(f, t0);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.88, t0 + 0.32);
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(0.065, t0 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
-
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.35);
+    // Crystalline ice harmonics + crisp shatter burst
+    this.playArpeggio(ctx, {
+      startTime: now, type: 'sine', notes: [1180, 1568, 2093, 2637], stagger: 0.022,
+      freqRampFactor: [0.88, 0.32], gain: 0.065, attack: 0.015, decay: 0.34, stop: 0.35,
     });
-
-    // Crisp shatter burst
-    const src = ctx.createBufferSource();
-    src.buffer = this.getNoiseBuffer(ctx);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(2800, now);
-
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.11, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-
-    src.connect(hp).connect(nGain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.19);
+    this.playNoiseBurst(ctx, {
+      startTime: now, filterType: 'highpass', freqStart: 2800,
+      gain: 0.11, decay: 0.18, stop: 0.19,
+    });
   }
 
   private playFlameDash(ctx: AudioContext): void {
     const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.getNoiseBuffer(ctx);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(260, now);
-    filter.frequency.exponentialRampToValueAtTime(1600, now + 0.14);
-    filter.Q.value = 1.6;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.21);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(150, now);
-    osc.frequency.exponentialRampToValueAtTime(420, now + 0.15);
-
-    const oFilter = ctx.createBiquadFilter();
-    oFilter.type = 'lowpass';
-    oFilter.frequency.value = 700;
-
-    const oGain = ctx.createGain();
-    oGain.gain.setValueAtTime(0.055, now);
-    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
-    osc.connect(oFilter).connect(oGain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.17);
+    this.playNoiseBurst(ctx, {
+      startTime: now, filterType: 'bandpass', freqStart: 260, freqRamps: [[1600, 0.14]], q: 1.6,
+      gain: 0.16, decay: 0.2, stop: 0.21,
+    });
+    this.playTone(ctx, {
+      startTime: now, type: 'sawtooth', freqStart: 150, freqRamps: [[420, 0.15]], lowpassFreq: 700,
+      gain: 0.055, decay: 0.16, stop: 0.17,
+    });
   }
 
   private playEnemyHit(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(170, now);
-    osc.frequency.exponentialRampToValueAtTime(58, now + 0.08);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.1);
+    this.playTone(ctx, {
+      type: 'triangle', freqStart: 170, freqRamps: [[58, 0.08]],
+      gain: 0.12, decay: 0.09, stop: 0.1,
+    });
   }
 
   private playEnemyCrit(ctx: AudioContext): void {
     const now = ctx.currentTime;
-    // Heavy impact thud
-    const low = ctx.createOscillator();
-    low.type = 'sawtooth';
-    low.frequency.setValueAtTime(220, now);
-    low.frequency.exponentialRampToValueAtTime(48, now + 0.13);
-
-    const lpf = ctx.createBiquadFilter();
-    lpf.type = 'lowpass';
-    lpf.frequency.value = 600;
-
-    const lowGain = ctx.createGain();
-    lowGain.gain.setValueAtTime(0.18, now);
-    lowGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-
-    low.connect(lpf).connect(lowGain).connect(ctx.destination);
-    low.start(now);
-    low.stop(now + 0.15);
-
-    // Metallic crit chime ping
-    const ping = ctx.createOscillator();
-    ping.type = 'sine';
-    ping.frequency.setValueAtTime(1320, now);
-    ping.frequency.exponentialRampToValueAtTime(880, now + 0.11);
-
-    const pingGain = ctx.createGain();
-    pingGain.gain.setValueAtTime(0.08, now);
-    pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-
-    ping.connect(pingGain).connect(ctx.destination);
-    ping.start(now);
-    ping.stop(now + 0.13);
+    // Heavy impact thud + metallic crit chime ping
+    this.playTone(ctx, {
+      startTime: now, type: 'sawtooth', freqStart: 220, freqRamps: [[48, 0.13]], lowpassFreq: 600,
+      gain: 0.18, decay: 0.14, stop: 0.15,
+    });
+    this.playTone(ctx, {
+      startTime: now, type: 'sine', freqStart: 1320, freqRamps: [[880, 0.11]],
+      gain: 0.08, decay: 0.12, stop: 0.13,
+    });
   }
 
   private playEnemyKill(ctx: AudioContext, isElite: boolean): void {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isElite ? 190 : 140, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + (isElite ? 0.34 : 0.18));
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(isElite ? 0.22 : 0.13, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isElite ? 0.36 : 0.19));
-
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + (isElite ? 0.37 : 0.2));
+    this.playTone(ctx, {
+      type: 'sine', freqStart: isElite ? 190 : 140, freqRamps: [[36, isElite ? 0.34 : 0.18]],
+      gain: isElite ? 0.22 : 0.13, decay: isElite ? 0.36 : 0.19, stop: isElite ? 0.37 : 0.2,
+    });
   }
 
   private playLootDrop(ctx: AudioContext, rarity: ItemRarity): void {
-    const now = ctx.currentTime;
     // PoE-inspired metallic chime; Rare/Unique drops play a rich ascending harmonic chord
     const notes =
-      rarity === 'unique'
-        ? [523.25, 659.25, 783.99, 1046.5, 1567.98]
-        : rarity === 'rare'
-          ? [880, 1108.7, 1318.5, 1760]
-          : rarity === 'magic'
-            ? [740, 1108.7]
-            : [587.3];
+      rarity === 'unique' ? [523.25, 659.25, 783.99, 1046.5, 1567.98]
+      : rarity === 'rare' ? [880, 1108.7, 1318.5, 1760]
+      : rarity === 'magic' ? [740, 1108.7]
+      : [587.3];
+    const peak = rarity === 'unique' ? 0.14 : rarity === 'rare' ? 0.11 : rarity === 'magic' ? 0.08 : 0.055;
+    const dur = rarity === 'unique' ? 0.6 : rarity === 'rare' ? 0.45 : 0.24;
 
-    notes.forEach((freq, i) => {
-      const t0 = now + i * 0.045;
-      const osc = ctx.createOscillator();
-      osc.type = rarity === 'rare' || rarity === 'unique' ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(freq, t0);
-
-      const gain = ctx.createGain();
-      const peak = rarity === 'unique' ? 0.14 : rarity === 'rare' ? 0.11 : rarity === 'magic' ? 0.08 : 0.055;
-      const dur = rarity === 'unique' ? 0.6 : rarity === 'rare' ? 0.45 : 0.24;
-      gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(peak, t0 + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.02);
+    this.playArpeggio(ctx, {
+      type: rarity === 'rare' || rarity === 'unique' ? 'triangle' : 'sine', notes, stagger: 0.045,
+      gain: peak, attack: 0.01, decay: dur, stop: dur + 0.02,
     });
   }
 
   private playGemChime(ctx: AudioContext, isDrop: boolean): void {
-    const now = ctx.currentTime;
-    const notes = isDrop ? [1046.5, 1318.5, 1567.98] : [659.25, 987.77];
-    notes.forEach((freq, i) => {
-      const t0 = now + i * 0.04;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, t0);
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(0.09, t0 + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
-
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.32);
+    this.playArpeggio(ctx, {
+      type: 'sine', notes: isDrop ? [1046.5, 1318.5, 1567.98] : [659.25, 987.77], stagger: 0.04,
+      gain: 0.09, attack: 0.012, decay: 0.3, stop: 0.32,
     });
   }
 
   private playPropBreak(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.getNoiseBuffer(ctx);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(620, now);
-    filter.Q.value = 1.4;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.15);
+    this.playNoiseBurst(ctx, {
+      filterType: 'bandpass', freqStart: 620, q: 1.4,
+      gain: 0.14, decay: 0.14, stop: 0.15,
+    });
   }
 
   private playShrineActivate(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    [392, 587.33, 783.99].forEach((freq, i) => {
-      const t0 = now + i * 0.06;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t0);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(0.1, t0 + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.58);
+    this.playArpeggio(ctx, {
+      type: 'triangle', notes: [392, 587.33, 783.99], stagger: 0.06,
+      gain: 0.1, attack: 0.025, decay: 0.55, stop: 0.58,
     });
   }
 
   private playChestOpen(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(440, now + 0.16);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.24);
+    this.playTone(ctx, {
+      type: 'triangle', freqStart: 220, freqRamps: [[440, 0.16]],
+      gain: 0.11, decay: 0.22, stop: 0.24,
+    });
   }
 
   private playBossTelegraph(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(95, now);
-    osc.frequency.linearRampToValueAtTime(145, now + 0.35);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(360, now);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.12, now + 0.06);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-    osc.connect(filter).connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.4);
+    this.playTone(ctx, {
+      type: 'sawtooth', freqStart: 95, freqRamps: [[145, 0.35, 'linear']], lowpassFreq: 360,
+      gain: 0.12, attack: 0.06, decay: 0.38, stop: 0.4,
+    });
   }
 
   private playBossSlam(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(115, now);
-    osc.frequency.exponentialRampToValueAtTime(26, now + 0.48);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.32, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.52);
+    this.playTone(ctx, {
+      type: 'sine', freqStart: 115, freqRamps: [[26, 0.48]],
+      gain: 0.32, decay: 0.5, stop: 0.52,
+    });
   }
 
   private playLevelUp(ctx: AudioContext): void {
-    const now = ctx.currentTime;
     // Resonant dark-fantasy minor-to-fifth fanfare chord (D4 - A4 - D5 - F#5)
-    const notes = [293.66, 440, 587.33, 739.99];
-    notes.forEach((freq, idx) => {
-      const t0 = now + idx * 0.065;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t0);
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(0.11, t0 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.72);
-
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.75);
+    this.playArpeggio(ctx, {
+      type: 'triangle', notes: [293.66, 440, 587.33, 739.99], stagger: 0.065,
+      gain: 0.11, attack: 0.03, decay: 0.72, stop: 0.75,
     });
   }
 
   private playFlask(ctx: AudioContext): void {
-    const now = ctx.currentTime;
     // Crisp liquid sip / ascending shimmer
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(680, now + 0.09);
-    osc.frequency.exponentialRampToValueAtTime(520, now + 0.16);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.1, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.19);
+    this.playTone(ctx, {
+      type: 'sine', freqStart: 340, freqRamps: [[680, 0.09], [520, 0.16]],
+      gain: 0.1, attack: 0.02, decay: 0.18, stop: 0.19,
+    });
   }
 
   private playUiClick(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.055);
+    this.playTone(ctx, {
+      type: 'triangle', freqStart: 520, freqRamps: [[240, 0.045]],
+      gain: 0.06, decay: 0.05, stop: 0.055,
+    });
   }
 }
