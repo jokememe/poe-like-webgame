@@ -4,6 +4,7 @@ import {
   canRefundNode,
 } from '../game/passiveTree';
 import type { GameState, PassiveNode } from '../game/types';
+import { setAccessibleName, setImageCanvasA11y, setLandmark } from './a11y';
 import type { TooltipController } from './tooltip';
 
 export interface PassiveTreeCallbacks {
@@ -13,7 +14,7 @@ export interface PassiveTreeCallbacks {
 }
 
 export class PassiveTreePanel {
-  private modalEl: HTMLDivElement;
+  private modalEl: HTMLElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private pointsEl: HTMLElement;
@@ -35,12 +36,13 @@ export class PassiveTreePanel {
     private callbacks: PassiveTreeCallbacks,
     private tooltip: TooltipController
   ) {
-    this.modalEl = document.createElement('div');
+    this.modalEl = document.createElement('aside');
     this.modalEl.className = 'passive-modal hidden';
+    setLandmark(this.modalEl, 'Passive Skill Tree');
     this.modalEl.innerHTML = `
       <div class="passive-header">
         <div>
-          <h3>Passive Skill Tree</h3>
+          <h2>Passive Skill Tree</h2>
           <span class="passive-sub">Drag to Pan · Scroll to Zoom · Left-click Allocate · Right-click Refund</span>
         </div>
         <div class="passive-controls">
@@ -65,17 +67,24 @@ export class PassiveTreePanel {
 
     this.pointsEl = this.modalEl.querySelector('#pt-points')!;
     this.canvas = this.modalEl.querySelector('#passive-canvas')!;
+    setImageCanvasA11y(this.canvas, 'Interactive passive skill tree graph');
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Unable to init passive tree canvas');
     this.ctx = context;
 
     this.modalEl.addEventListener('mousedown', (e) => e.stopPropagation());
-    this.modalEl.querySelector('#pt-close')!.addEventListener('click', () => this.callbacks.onClose());
-    this.modalEl.querySelector('#pt-zoom-in')!.addEventListener('click', () => {
+    const closeBtn = this.modalEl.querySelector('#pt-close')!;
+    const zoomInBtn = this.modalEl.querySelector('#pt-zoom-in')!;
+    const zoomOutBtn = this.modalEl.querySelector('#pt-zoom-out')!;
+    setAccessibleName(closeBtn, 'Close Passive Skill Tree');
+    setAccessibleName(zoomInBtn, 'Zoom in Passive Skill Tree');
+    setAccessibleName(zoomOutBtn, 'Zoom out Passive Skill Tree');
+    closeBtn.addEventListener('click', () => this.callbacks.onClose());
+    zoomInBtn.addEventListener('click', () => {
       this.zoom = Math.min(1.8, this.zoom * 1.18);
       this.draw();
     });
-    this.modalEl.querySelector('#pt-zoom-out')!.addEventListener('click', () => {
+    zoomOutBtn.addEventListener('click', () => {
       this.zoom = Math.max(0.45, this.zoom / 1.18);
       this.draw();
     });

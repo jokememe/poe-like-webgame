@@ -31,6 +31,24 @@ body,
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
 
+.game-main {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 #game-canvas {
   display: block;
   width: 100%;
@@ -877,6 +895,7 @@ body,
   padding-bottom: 8px;
 }
 
+.panel-header h2,
 .panel-header h3 {
   margin: 0;
   font-family: Georgia, serif;
@@ -1090,6 +1109,7 @@ body,
   border-bottom: 1px solid var(--panel-border);
 }
 
+.passive-header h2,
 .passive-header h3 {
   margin: 0;
   font-family: Georgia, serif;

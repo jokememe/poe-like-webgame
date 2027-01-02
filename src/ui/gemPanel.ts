@@ -7,6 +7,7 @@ import {
   SUPPORT_GEMS,
 } from '../game/gems';
 import type { GameState, SkillId, SupportGemItem } from '../game/types';
+import { setAccessibleName, setLandmark, setToggleState } from './a11y';
 import { SKILL_SVG_ICONS } from './icons';
 import type { TooltipController } from './tooltip';
 
@@ -17,7 +18,7 @@ export interface GemPanelCallbacks {
 }
 
 export class GemPanel {
-  private panelEl: HTMLDivElement;
+  private panelEl: HTMLElement;
   private skillsListEl: HTMLElement;
   private stashGridEl: HTMLElement;
   private statusEl: HTMLElement;
@@ -30,11 +31,12 @@ export class GemPanel {
     private callbacks: GemPanelCallbacks,
     private tooltip: TooltipController
   ) {
-    this.panelEl = document.createElement('div');
+    this.panelEl = document.createElement('aside');
     this.panelEl.className = 'side-panel gem-panel hidden';
+    setLandmark(this.panelEl, 'Skill and Support Gems');
     this.panelEl.innerHTML = `
       <div class="panel-header">
-        <h3>Skill &amp; Support Gems</h3>
+        <h2>Skill &amp; Support Gems</h2>
         <button id="btn-close-gems" class="close-btn" type="button">✕</button>
       </div>
       <div id="gem-panel-status" class="gem-status-hint">
@@ -55,7 +57,9 @@ export class GemPanel {
     this.stashGridEl = this.panelEl.querySelector('#gem-stash-grid')!;
     this.statusEl = this.panelEl.querySelector('#gem-panel-status')!;
 
-    this.panelEl.querySelector('#btn-close-gems')!.addEventListener('click', () => {
+    const closeBtn = this.panelEl.querySelector('#btn-close-gems')!;
+    setAccessibleName(closeBtn, 'Close Skill and Support Gems');
+    closeBtn.addEventListener('click', () => {
       this.callbacks.onClose();
     });
     this.panelEl.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -162,6 +166,14 @@ export class GemPanel {
         socketBtn.innerHTML = gemDef
           ? `<span class="gem-socket-abbr">${gemDef.shortName}</span>`
           : `<span class="gem-socket-plus">+</span>`;
+        setAccessibleName(
+          socketBtn,
+          gemDef
+            ? `${def.name} socket ${idx + 1}: ${gemDef.name}, ${gemDef.shortName}, click to unsocket`
+            : selectedGem && compatible
+              ? `${def.name} socket ${idx + 1}: Empty, click to link ${SUPPORT_GEMS[selectedGem.kind].name}`
+              : `${def.name} socket ${idx + 1}: Empty support socket`
+        );
 
         socketBtn.addEventListener('click', () => {
           this.tooltip.hide();
@@ -205,6 +217,7 @@ export class GemPanel {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `gem-stash-item gem-color-${def.color} ${isSelected ? 'selected' : ''} ${loc ? 'socketed' : ''}`;
+      setToggleState(btn, isSelected);
       btn.innerHTML = `
         <span class="gem-orb gem-orb-${def.color}"></span>
         <span class="gem-stash-info">

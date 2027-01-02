@@ -1,5 +1,6 @@
 import { MAX_INVENTORY_SIZE } from '../game/engine';
 import type { EquipmentSlot, GameState, Item } from '../game/types';
+import { setAccessibleName, setLandmark } from './a11y';
 import { SLOT_SVG_ICONS } from './icons';
 import type { TooltipController } from './tooltip';
 
@@ -18,7 +19,7 @@ const SLOTS: Array<{ slot: EquipmentSlot; label: string }> = [
 ];
 
 export class InventoryPanel {
-  private panelEl: HTMLDivElement;
+  private panelEl: HTMLElement;
   private equipGridEl: HTMLElement;
   private invGridEl: HTMLElement;
   private statsGridEl: HTMLElement;
@@ -31,11 +32,12 @@ export class InventoryPanel {
     private callbacks: InventoryCallbacks,
     private tooltip: TooltipController
   ) {
-    this.panelEl = document.createElement('div');
+    this.panelEl = document.createElement('aside');
     this.panelEl.className = 'side-panel inventory-panel hidden';
+    setLandmark(this.panelEl, 'Character and Inventory');
     this.panelEl.innerHTML = `
       <div class="panel-header">
-        <h3>Character &amp; Inventory</h3>
+        <h2>Character &amp; Inventory</h2>
         <button id="btn-close-inv" class="close-btn" type="button">✕</button>
       </div>
 
@@ -62,7 +64,9 @@ export class InventoryPanel {
     this.statsGridEl = this.panelEl.querySelector('#stats-grid')!;
     this.invCountEl = this.panelEl.querySelector('#inv-count')!;
 
-    this.panelEl.querySelector('#btn-close-inv')!.addEventListener('click', () => {
+    const closeBtn = this.panelEl.querySelector('#btn-close-inv')!;
+    setAccessibleName(closeBtn, 'Close Character and Inventory');
+    closeBtn.addEventListener('click', () => {
       this.callbacks.onClose();
     });
 
@@ -160,6 +164,7 @@ export class InventoryPanel {
           <span class="inv-icon">${iconSvg}</span>
           <span class="inv-mini-name rarity-text-${item.rarity}">${item.name}</span>
         `;
+        setAccessibleName(cell, `Backpack slot ${i + 1}: ${item.name} (${item.rarity} ${item.slot})`);
         cell.addEventListener('click', () => {
           this.tooltip.hide();
           this.callbacks.onEquipItem(item.id);
@@ -179,6 +184,8 @@ export class InventoryPanel {
           )
         );
         cell.addEventListener('mouseleave', () => this.tooltip.hide());
+      } else {
+        setAccessibleName(cell, `Backpack slot ${i + 1}: Empty`);
       }
 
       this.invGridEl.appendChild(cell);

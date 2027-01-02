@@ -3,6 +3,12 @@ import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
 import type { GameState, SkillId } from '../game/types';
 import {
+  setAccessibleName,
+  setElementTitle,
+  setToggleState,
+  updateMeter,
+} from './a11y';
+import {
   FLASK_SVG_ICONS,
   HUD_SVG_ICONS,
   SKILL_SVG_ICONS,
@@ -33,6 +39,7 @@ export class HudView {
   private bossPhaseEl!: HTMLElement;
   private bossTrailEl!: HTMLElement;
   private bossFillEl!: HTMLElement;
+  private bossMeterEl!: HTMLElement;
   private bossHpTextEl!: HTMLElement;
   private bossTrailPct = 100;
   private lastBossId: string | null = null;
@@ -40,12 +47,14 @@ export class HudView {
   private targetNameEl!: HTMLElement;
   private targetModsEl!: HTMLElement;
   private targetFillEl!: HTMLElement;
+  private targetMeterEl!: HTMLElement;
   private lifeGlobeWrapEl!: HTMLElement;
   private lifeFillEl!: HTMLElement;
   private lifeTextEl!: HTMLElement;
   private manaGlobeWrapEl!: HTMLElement;
   private manaFillEl!: HTMLElement;
   private manaTextEl!: HTMLElement;
+  private xpBarEl!: HTMLElement;
   private xpFillEl!: HTMLElement;
   private xpTextEl!: HTMLElement;
   private passiveBadgeEl!: HTMLElement;
@@ -90,7 +99,7 @@ export class HudView {
     private tooltip: TooltipController
   ) {
     root.innerHTML = `
-      <div class="hud-top-left">
+      <aside class="hud-top-left" aria-label="Run status">
         <div class="hud-crest">
           <div class="hud-game-title">ASHEN PATH</div>
           <div class="hud-meta-row">
@@ -100,9 +109,9 @@ export class HudView {
           </div>
         </div>
         <div id="hud-buffs" class="hud-buffs"></div>
-      </div>
+      </aside>
 
-      <div class="hud-top-center">
+      <div class="hud-top-center" role="region" aria-label="Combat alerts and target health">
         <div id="hud-boss-bar" class="boss-bar hidden">
           <div class="boss-bar-header">
             <span class="boss-title-wrap">
@@ -111,7 +120,7 @@ export class HudView {
             </span>
             <span id="hud-boss-phase" class="boss-phase">PHASE I</span>
           </div>
-          <div class="boss-hp-track">
+          <div id="hud-boss-meter" class="boss-hp-track">
             <div id="hud-boss-trail" class="boss-hp-trail"></div>
             <div id="hud-boss-fill" class="boss-hp-fill"></div>
             <div class="boss-phase-notch" title="Phase II Threshold (50% HP)"></div>
@@ -122,14 +131,14 @@ export class HudView {
         <div id="hud-target-bar" class="target-bar hidden">
           <div id="hud-target-name" class="target-name">Enemy</div>
           <div id="hud-target-mods" class="target-mods"></div>
-          <div class="target-hp-track">
+          <div id="hud-target-meter" class="target-hp-track">
             <div id="hud-target-fill" class="target-hp-fill"></div>
           </div>
         </div>
         <div id="hud-wave-banner" class="wave-banner hidden">FLOOR 1</div>
       </div>
 
-      <div class="hud-top-right">
+      <nav class="hud-top-right" aria-label="Game panels and controls">
         <button id="btn-inventory" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.inventory}
           <span>Inventory</span>
@@ -157,16 +166,16 @@ export class HudView {
           <span>Controls</span>
           <kbd>H</kbd>
         </button>
-        <button id="btn-mute" class="hud-nav-btn" type="button" aria-label="Toggle Audio" aria-pressed="false" title="Toggle Audio (M)">
+        <button id="btn-mute" class="hud-nav-btn" type="button" aria-pressed="false" title="Toggle Audio (M)">
           <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
           <span id="mute-label">Audio</span>
           <kbd>M</kbd>
         </button>
-      </div>
+      </nav>
 
-      <div class="hud-bottom">
+      <aside class="hud-bottom" aria-label="Action bar and vitals">
         <div class="hud-dock">
-          <div id="life-globe-wrap" class="globe-wrap life-globe-wrap" title="Life: 120 / 120" aria-label="Life: 120 / 120">
+          <div id="life-globe-wrap" class="globe-wrap life-globe-wrap" title="Life: 120 / 120">
             <div class="globe-socket">
               <div class="globe-frame">
                 <div class="globe life-globe">
@@ -202,14 +211,14 @@ export class HudView {
               <div class="skill-bar" id="skill-bar"></div>
             </div>
 
-            <div class="xp-bar-wrap">
+            <div id="xp-bar" class="xp-bar-wrap">
               <div id="xp-bar-fill" class="xp-bar-fill"></div>
               <div class="xp-bar-notches" aria-hidden="true"></div>
               <div id="xp-bar-text" class="xp-bar-text">XP 0 / 75</div>
             </div>
           </div>
 
-          <div id="mana-globe-wrap" class="globe-wrap mana-globe-wrap" title="Mana: 70 / 70" aria-label="Mana: 70 / 70">
+          <div id="mana-globe-wrap" class="globe-wrap mana-globe-wrap" title="Mana: 70 / 70">
             <div class="globe-socket">
               <div class="globe-frame">
                 <div class="globe mana-globe">
@@ -225,9 +234,9 @@ export class HudView {
             </div>
           </div>
         </div>
-      </div>
+      </aside>
 
-      <div id="death-overlay" class="modal-backdrop hidden">
+      <div id="death-overlay" class="modal-backdrop hidden" role="region" aria-label="Character death summary">
         <div class="death-modal">
           <h2>YOU HAVE PERISHED</h2>
           <p id="death-summary">Slain in the Ashen Crypt.</p>
@@ -235,10 +244,10 @@ export class HudView {
         </div>
       </div>
 
-      <div id="help-modal" class="modal-backdrop hidden">
+      <div id="help-modal" class="modal-backdrop hidden" role="region" aria-label="Controls and dungeon guide">
         <div class="help-modal">
           <div class="panel-header">
-            <h3>Controls &amp; Dungeon Guide</h3>
+            <h2>Controls &amp; Dungeon Guide</h2>
             <button id="btn-close-help" class="close-btn" type="button">✕</button>
           </div>
           <div class="controls-grid">
@@ -271,17 +280,20 @@ export class HudView {
     this.bossPhaseEl = root.querySelector('#hud-boss-phase')!;
     this.bossTrailEl = root.querySelector('#hud-boss-trail')!;
     this.bossFillEl = root.querySelector('#hud-boss-fill')!;
+    this.bossMeterEl = root.querySelector('#hud-boss-meter')!;
     this.bossHpTextEl = root.querySelector('#hud-boss-hp-text')!;
     this.targetBarEl = root.querySelector('#hud-target-bar')!;
     this.targetNameEl = root.querySelector('#hud-target-name')!;
     this.targetModsEl = root.querySelector('#hud-target-mods')!;
     this.targetFillEl = root.querySelector('#hud-target-fill')!;
+    this.targetMeterEl = root.querySelector('#hud-target-meter')!;
     this.lifeGlobeWrapEl = root.querySelector('#life-globe-wrap')!;
     this.lifeFillEl = root.querySelector('#life-globe-fill')!;
     this.lifeTextEl = root.querySelector('#life-globe-text')!;
     this.manaGlobeWrapEl = root.querySelector('#mana-globe-wrap')!;
     this.manaFillEl = root.querySelector('#mana-globe-fill')!;
     this.manaTextEl = root.querySelector('#mana-globe-text')!;
+    this.xpBarEl = root.querySelector('#xp-bar')!;
     this.xpFillEl = root.querySelector('#xp-bar-fill')!;
     this.xpTextEl = root.querySelector('#xp-bar-text')!;
     this.passiveBadgeEl = root.querySelector('#passive-points-badge')!;
@@ -299,9 +311,54 @@ export class HudView {
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
 
+    setToggleState(this.muteBtnEl, false);
+    setAccessibleName(this.lifeFlaskBtnEl, 'Drink Life Flask, 3/3 F');
+    setAccessibleName(this.manaFlaskBtnEl, 'Drink Mana Flask, 3/3 G');
+    updateMeter(this.lifeGlobeWrapEl, {
+      role: 'meter',
+      label: 'Life',
+      min: 0,
+      max: 120,
+      value: 120,
+      valueText: '120 / 120 (100%)',
+    });
+    updateMeter(this.manaGlobeWrapEl, {
+      role: 'meter',
+      label: 'Mana',
+      min: 0,
+      max: 70,
+      value: 70,
+      valueText: '70 / 70 (100%)',
+    });
+    updateMeter(this.xpBarEl, {
+      role: 'progressbar',
+      label: 'Experience',
+      min: 0,
+      max: 75,
+      value: 0,
+      valueText: 'Level 1: 0 / 75 (0%)',
+    });
+    updateMeter(this.bossMeterEl, {
+      role: 'meter',
+      label: 'Boss Health',
+      min: 0,
+      max: 520,
+      value: 520,
+      valueText: '520 / 520 (100%)',
+    });
+    updateMeter(this.targetMeterEl, {
+      role: 'meter',
+      label: 'Target Health',
+      min: 0,
+      max: 100,
+      value: 100,
+      valueText: '100 / 100 (100%)',
+    });
+
     const skillBar = root.querySelector('#skill-bar')!;
     for (const skillId of SKILL_ORDER) {
       const def = SKILLS[skillId];
+      const hotkey = def.hotkey.split(' ')[0];
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `skill-slot skill-${skillId}`;
@@ -309,10 +366,16 @@ export class HudView {
         <span class="skill-icon">${SKILL_SVG_ICONS[skillId]}</span>
         <span class="skill-mana">${def.manaCost > 0 ? def.manaCost : ''}</span>
         <span class="skill-link-pips"></span>
-        <span class="slot-key">${def.hotkey.split(' ')[0]}</span>
+        <span class="slot-key">${hotkey}</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
       `;
+      setAccessibleName(
+        btn,
+        def.manaCost > 0
+          ? `Cast ${def.name}, ${def.manaCost} ${hotkey}`
+          : `Cast ${def.name}, ${hotkey}`
+      );
       btn.addEventListener('click', () => this.callbacks.onCastSkill(skillId));
       btn.addEventListener('mousemove', (e) => {
         const eff = this.latestState ? getEffectiveSkill(this.latestState, skillId) : undefined;
@@ -350,14 +413,14 @@ export class HudView {
     );
     root.querySelector('#btn-help')!.addEventListener('click', () => this.callbacks.onToggleHelp());
     root.querySelector('#btn-mute')!.addEventListener('click', () => this.callbacks.onToggleMute());
-    root.querySelector('#btn-close-help')!.addEventListener('click', () =>
-      this.callbacks.onToggleHelp()
-    );
+    const closeHelpBtn = root.querySelector('#btn-close-help')!;
+    setAccessibleName(closeHelpBtn, 'Close Controls and Dungeon Guide');
+    closeHelpBtn.addEventListener('click', () => this.callbacks.onToggleHelp());
     root.querySelector('#btn-restart')!.addEventListener('click', () => this.callbacks.onRestart());
   }
 
   public setMuted(muted: boolean): void {
-    this.muteBtnEl.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    setToggleState(this.muteBtnEl, muted);
     this.muteBtnEl.classList.toggle('is-muted', muted);
     this.muteIconEl.innerHTML = muted ? HUD_SVG_ICONS.audioOff : HUD_SVG_ICONS.audioOn;
     this.muteLabelEl.textContent = muted ? 'Muted' : 'Audio';
@@ -402,8 +465,15 @@ export class HudView {
     this.lifeFillEl.classList.toggle('is-full', lifePct >= 98.5);
     this.lifeTextEl.textContent = `${lifeCur} / ${player.stats.maxLife}`;
     const lifeTooltip = `Life: ${lifeCur} / ${player.stats.maxLife} (${Math.round(lifePct)}%)`;
-    this.lifeGlobeWrapEl.title = lifeTooltip;
-    this.lifeGlobeWrapEl.setAttribute('aria-label', lifeTooltip);
+    setElementTitle(this.lifeGlobeWrapEl, lifeTooltip);
+    updateMeter(this.lifeGlobeWrapEl, {
+      role: 'meter',
+      label: 'Life',
+      min: 0,
+      max: player.stats.maxLife,
+      value: lifeCur,
+      valueText: `${lifeCur} / ${player.stats.maxLife} (${Math.round(lifePct)}%)`,
+    });
     this.lifeGlobeWrapEl.classList.toggle('is-low-life', lifePct > 0 && lifePct <= 35);
 
     this.manaFillEl.style.height = `${manaPct}%`;
@@ -411,17 +481,40 @@ export class HudView {
     this.manaFillEl.classList.toggle('is-full', manaPct >= 98.5);
     this.manaTextEl.textContent = `${manaCur} / ${player.stats.maxMana}`;
     const manaTooltip = `Mana: ${manaCur} / ${player.stats.maxMana} (${Math.round(manaPct)}%)`;
-    this.manaGlobeWrapEl.title = manaTooltip;
-    this.manaGlobeWrapEl.setAttribute('aria-label', manaTooltip);
+    setElementTitle(this.manaGlobeWrapEl, manaTooltip);
+    updateMeter(this.manaGlobeWrapEl, {
+      role: 'meter',
+      label: 'Mana',
+      min: 0,
+      max: player.stats.maxMana,
+      value: manaCur,
+      valueText: `${manaCur} / ${player.stats.maxMana} (${Math.round(manaPct)}%)`,
+    });
 
     // XP Bar
     const xpPct = Math.max(0, Math.min(100, (player.xp / Math.max(1, player.xpToNext)) * 100));
     this.xpFillEl.style.width = `${xpPct}%`;
     this.xpTextEl.textContent = `Level ${player.level} · XP ${player.xp} / ${player.xpToNext} (${Math.floor(xpPct)}%)`;
+    updateMeter(this.xpBarEl, {
+      role: 'progressbar',
+      label: 'Experience',
+      min: 0,
+      max: player.xpToNext,
+      value: player.xp,
+      valueText: `Level ${player.level}: ${player.xp} / ${player.xpToNext} (${Math.floor(xpPct)}%)`,
+    });
 
     // Flasks with visual fill level & empty state
     this.lifeFlaskChargesEl.textContent = `${player.lifeFlask.charges}/${player.lifeFlask.maxCharges}`;
     this.manaFlaskChargesEl.textContent = `${player.manaFlask.charges}/${player.manaFlask.maxCharges}`;
+    setAccessibleName(
+      this.lifeFlaskBtnEl,
+      `Drink Life Flask, ${player.lifeFlask.charges}/${player.lifeFlask.maxCharges} F`
+    );
+    setAccessibleName(
+      this.manaFlaskBtnEl,
+      `Drink Mana Flask, ${player.manaFlask.charges}/${player.manaFlask.maxCharges} G`
+    );
     const lifeFlaskPct = (player.lifeFlask.charges / Math.max(1, player.lifeFlask.maxCharges)) * 100;
     const manaFlaskPct = (player.manaFlask.charges / Math.max(1, player.manaFlask.maxCharges)) * 100;
     this.lifeFlaskFillEl.style.height = `${lifeFlaskPct}%`;
@@ -456,16 +549,22 @@ export class HudView {
         ui.pipsEl.innerHTML = pipHtml;
       }
 
+      const def = SKILLS[skillId];
+      const hotkey = def.hotkey.split(' ')[0];
+      const manaPrefix = eff.manaCost > 0 ? `${eff.manaCost} ` : '';
       if (cd > 0) {
         const frac = Math.min(1, cd / Math.max(0.05, eff.cooldown));
         const deg = Math.round(frac * 360);
+        const cdLabel = cd >= 1 ? `${cd.toFixed(1)}s` : `${cd.toFixed(1)}`;
         ui.cdOverlay.style.opacity = '1';
         ui.cdOverlay.style.background = `conic-gradient(rgba(6, 5, 11, 0.84) ${deg}deg, rgba(6, 5, 11, 0.12) ${deg}deg)`;
-        ui.cdText.textContent = cd >= 1 ? `${cd.toFixed(1)}s` : `${cd.toFixed(1)}`;
+        ui.cdText.textContent = cdLabel;
+        setAccessibleName(ui.btn, `Cast ${def.name}, ${manaPrefix}${hotkey} ${cdLabel}, on cooldown`);
       } else {
         ui.cdOverlay.style.opacity = '0';
         ui.cdOverlay.style.background = 'none';
         ui.cdText.textContent = '';
+        setAccessibleName(ui.btn, `Cast ${def.name}, ${manaPrefix}${hotkey}`);
       }
     }
 
@@ -487,9 +586,18 @@ export class HudView {
         this.bossTrailPct += (pct - this.bossTrailPct) * 0.08;
         if (Math.abs(this.bossTrailPct - pct) < 0.15) this.bossTrailPct = pct;
       }
+      const bossCur = Math.max(0, Math.ceil(activeBoss.life));
       this.bossTrailEl.style.width = `${this.bossTrailPct}%`;
       this.bossFillEl.style.width = `${pct}%`;
-      this.bossHpTextEl.textContent = `${Math.max(0, Math.ceil(activeBoss.life))} / ${activeBoss.maxLife}`;
+      this.bossHpTextEl.textContent = `${bossCur} / ${activeBoss.maxLife}`;
+      updateMeter(this.bossMeterEl, {
+        role: 'meter',
+        label: `${activeBoss.name} Health`,
+        min: 0,
+        max: activeBoss.maxLife,
+        value: bossCur,
+        valueText: `${bossCur} / ${activeBoss.maxLife} (${Math.round(pct)}%)`,
+      });
     } else {
       this.bossBarEl.classList.add('hidden');
       this.lastBossId = null;
@@ -518,8 +626,17 @@ export class HudView {
       this.targetModsEl.textContent = hoveredEnemy.isElite
         ? `RARE · ${hoveredEnemy.eliteModifiers.map((m) => m.toUpperCase()).join(' · ')}`
         : hoveredEnemy.kind.toUpperCase();
-      const pct = Math.max(0, (hoveredEnemy.life / hoveredEnemy.maxLife) * 100);
+      const targetCur = Math.max(0, Math.ceil(hoveredEnemy.life));
+      const pct = Math.max(0, (hoveredEnemy.life / Math.max(1, hoveredEnemy.maxLife)) * 100);
       this.targetFillEl.style.width = `${pct}%`;
+      updateMeter(this.targetMeterEl, {
+        role: 'meter',
+        label: `${hoveredEnemy.name} Health`,
+        min: 0,
+        max: hoveredEnemy.maxLife,
+        value: targetCur,
+        valueText: `${targetCur} / ${hoveredEnemy.maxLife} (${Math.round(pct)}%)`,
+      });
     } else {
       this.targetBarEl.classList.add('hidden');
     }
