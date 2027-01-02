@@ -1,5 +1,243 @@
 import { getFogStateAtWorld } from '../game/dungeon';
-import type { GameState } from '../game/types';
+import { SUPPORT_GEMS } from '../game/gems';
+import type { GameState, GemColor } from '../game/types';
+
+export type MinimapLootPinKind = 'rare' | 'unique' | 'gem';
+
+export interface MinimapLootPin {
+  id: string;
+  kind: MinimapLootPinKind;
+  x: number;
+  y: number;
+  color: string;
+  gemColor?: GemColor;
+}
+
+export interface MinimapViewport {
+  width: number;
+  height: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+export const LOOT_PIN_COLORS = {
+  rare: '#ffd24d',
+  unique: '#ff6e24',
+  gem: {
+    green: '#49e082',
+    blue: '#4da6ff',
+    red: '#ff4d4d',
+  } as Record<GemColor, string>,
+} as const;
+
+const PIN_DRAW_PRIORITY: Record<MinimapLootPinKind, number> = {
+  rare: 0,
+  gem: 1,
+  unique: 2,
+};
+
+export function computeMinimapViewport(
+  state: GameState,
+  overlayMode: boolean
+): MinimapViewport {
+  const width = overlayMode ? 560 : 204;
+  const height = overlayMode ? 440 : 162;
+  const dungeon = state.world.dungeon;
+  const tileSize = state.world.tileSize;
+
+  if (overlayMode) {
+    const cols = dungeon?.cols ?? 1;
+    const rows = dungeon?.rows ?? 1;
+    const scale = Math.min((width - 28) / cols, (height - 28) / rows);
+    return {
+      width,
+      height,
+      scale,
+      offsetX: (width - cols * scale) / 2,
+      offsetY: (height - rows * scale) / 2,
+    };
+  }
+
+  const scale = 5.4;
+  const ptx = state.player.x / tileSize;
+  const pty = state.player.y / tileSize;
+  return {
+    width,
+    height,
+    scale,
+    offsetX: width / 2 - ptx * scale,
+    offsetY: height / 2 - pty * scale,
+  };
+}
+
+export function projectWorldToMinimap(
+  wx: number,
+  wy: number,
+  tileSize: number,
+  viewport: MinimapViewport
+): { x: number; y: number } {
+  return {
+    x: viewport.offsetX + (wx / tileSize) * viewport.scale,
+    y: viewport.offsetY + (wy / tileSize) * viewport.scale,
+  };
+}
+
+export function isPinInViewport(
+  mx: number,
+  my: number,
+  viewport: MinimapViewport,
+  margin = 10
+): boolean {
+  return (
+    mx >= -margin &&
+    mx <= viewport.width + margin &&
+    my >= -margin &&
+    my <= viewport.height + margin
+  );
+}
+
+/**
+ * Pure helper classifying high-value ground drops visible on the minimap.
+ * Includes Rare items, Unique items, and all Support Gems on explored or visible tiles (fog >= 1).
+ * Ignores Normal/Magic items and any drops on unexplored tiles (fog === 0).
+ */
+export function getVisibleLootPins(state: GameState): MinimapLootPin[] {
+  const pins: MinimapLootPin[] = [];
+
+  for (const drop of state.groundLoot) {
+    const rarity = drop.item.rarity;
+    if (rarity !== 'rare' && rarity !== 'unique') continue;
+    if (getFogStateAtWorld(state.world, drop.x, drop.y) < 1) continue;
+
+    pins.push({
+      id: drop.id,
+      kind: rarity,
+      x: drop.x,
+      y: drop.y,
+      color: rarity === 'unique' ? LOOT_PIN_COLORS.unique : LOOT_PIN_COLORS.rare,
+    });
+  }
+
+  for (const drop of state.groundGems) {
+    if (getFogStateAtWorld(state.world, drop.x, drop.y) < 1) continue;
+    const def = SUPPORT_GEMS[drop.gem.kind];
+    const gemColor: GemColor = def?.color ?? 'blue';
+
+    pins.push({
+      id: drop.id,
+      kind: 'gem',
+      x: drop.x,
+      y: drop.y,
+      color: LOOT_PIN_COLORS.gem[gemColor],
+      gemColor,
+    });
+  }
+
+  pins.sort((a, b) => PIN_DRAW_PRIORITY[a.kind] - PIN_DRAW_PRIORITY[b.kind]);
+  return pins;
+}
+
+function drawDiamondPath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number
+): void {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - radius);
+  ctx.lineTo(cx + radius, cy);
+  ctx.lineTo(cx, cy + radius);
+  ctx.lineTo(cx - radius, cy);
+  ctx.closePath();
+}
+
+function drawOctagonPath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4 + Math.PI / 8;
+    const px = cx + Math.cos(angle) * radius;
+    const py = cy + Math.sin(angle) * radius;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function drawFivePointStarPath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (i * Math.PI) / 5 - Math.PI / 2;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function drawLootPin(
+  ctx: CanvasRenderingContext2D,
+  pin: MinimapLootPin,
+  mx: number,
+  my: number,
+  overlayMode: boolean
+): void {
+  ctx.save();
+  ctx.lineJoin = 'round';
+
+  if (pin.kind === 'rare') {
+    const r = overlayMode ? 6.4 : 4.2;
+    drawDiamondPath(ctx, mx, my, r);
+    ctx.fillStyle = pin.color;
+    ctx.fill();
+    ctx.strokeStyle = '#120e16';
+    ctx.lineWidth = overlayMode ? 1.4 : 1.1;
+    ctx.stroke();
+  } else if (pin.kind === 'gem') {
+    const r = overlayMode ? 6.4 : 4.2;
+    drawOctagonPath(ctx, mx, my, r);
+    ctx.fillStyle = pin.color;
+    ctx.fill();
+    ctx.strokeStyle = '#120e16';
+    ctx.lineWidth = overlayMode ? 1.4 : 1.1;
+    ctx.stroke();
+
+    // Subtle inner facet highlight
+    drawOctagonPath(ctx, mx, my, r * 0.45);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.fill();
+  } else {
+    // Unique: glowing amber-orange 5-point star
+    const outerR = overlayMode ? 8.5 : 5.6;
+    const innerR = outerR * 0.45;
+    if (overlayMode) {
+      ctx.shadowColor = 'rgba(255, 110, 36, 0.72)';
+      ctx.shadowBlur = 7;
+    }
+    drawFivePointStarPath(ctx, mx, my, outerR, innerR);
+    ctx.fillStyle = pin.color;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#180d08';
+    ctx.lineWidth = overlayMode ? 1.35 : 1.05;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
 
 /**
  * Path of Exile-style dual-mode Minimap:
@@ -22,6 +260,39 @@ export class MinimapView {
         <span class="minimap-hint">TAB</span>
       </div>
       <canvas id="minimap-canvas"></canvas>
+      <div class="minimap-legend" aria-label="Minimap loot and landmark legend">
+        <span class="minimap-legend-item">
+          <svg class="minimap-legend-icon" viewBox="-12 -12 24 24" aria-hidden="true">
+            <polygon fill="#ff6e24" stroke="#180d08" stroke-width="1.4" points="0,-10 2.8,-3.4 9.6,-3.4 4.1,1.3 6.2,8.4 0,4.4 -6.2,8.4 -4.1,1.3 -9.6,-3.4 -2.8,-3.4"></polygon>
+          </svg>
+          <span>Unique</span>
+        </span>
+        <span class="minimap-legend-item">
+          <svg class="minimap-legend-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <polygon fill="#ffd24d" stroke="#120e16" stroke-width="1.4" points="8,1.5 14.5,8 8,14.5 1.5,8"></polygon>
+          </svg>
+          <span>Rare</span>
+        </span>
+        <span class="minimap-legend-item">
+          <svg class="minimap-legend-icon" viewBox="-10 -10 20 20" aria-hidden="true">
+            <polygon fill="#49e082" stroke="#120e16" stroke-width="1.4" points="-3.6,-7.8 3.6,-7.8 7.8,-3.6 7.8,3.6 3.6,7.8 -3.6,7.8 -7.8,3.6 -7.8,-3.6"></polygon>
+            <polygon fill="rgba(255,255,255,0.45)" points="-1.6,-3.5 1.6,-3.5 3.5,-1.6 3.5,1.6 1.6,3.5 -1.6,3.5 -3.5,1.6 -3.5,-1.6"></polygon>
+          </svg>
+          <span>Gem</span>
+        </span>
+        <span class="minimap-legend-item minimap-legend-extra">
+          <svg class="minimap-legend-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <polygon fill="#5cd8ff" stroke="#120e16" stroke-width="1.1" points="8,2 14,8 8,14 2,8"></polygon>
+          </svg>
+          <span>Shrine</span>
+        </span>
+        <span class="minimap-legend-item minimap-legend-extra">
+          <svg class="minimap-legend-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="5" fill="#ff4738" stroke="#ffd699" stroke-width="1.2"></circle>
+          </svg>
+          <span>Boss</span>
+        </span>
+      </div>
     `;
     root.appendChild(this.container);
 
@@ -53,8 +324,8 @@ export class MinimapView {
     const dungeon = state.world.dungeon;
     if (!dungeon) return;
 
-    const targetW = this.overlayMode ? 560 : 204;
-    const targetH = this.overlayMode ? 440 : 162;
+    const viewport = computeMinimapViewport(state, this.overlayMode);
+    const { width: targetW, height: targetH, scale, offsetX, offsetY } = viewport;
 
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
       this.canvas.width = targetW;
@@ -74,23 +345,6 @@ export class MinimapView {
 
     const { cols, rows, grid, fog } = dungeon;
     const tileSize = state.world.tileSize;
-
-    // Fit full dungeon cleanly in overlay mode; centered zoomed window in corner mode
-    let scale = 1;
-    let offsetX = 0;
-    let offsetY = 0;
-
-    if (this.overlayMode) {
-      scale = Math.min((targetW - 28) / cols, (targetH - 28) / rows);
-      offsetX = (targetW - cols * scale) / 2;
-      offsetY = (targetH - rows * scale) / 2;
-    } else {
-      scale = 5.4;
-      const ptx = state.player.x / tileSize;
-      const pty = state.player.y / tileSize;
-      offsetX = targetW / 2 - ptx * scale;
-      offsetY = targetH / 2 - pty * scale;
-    }
 
     const toMapX = (wx: number) => offsetX + (wx / tileSize) * scale;
     const toMapY = (wy: number) => offsetY + (wy / tileSize) * scale;
@@ -195,7 +449,16 @@ export class MinimapView {
       ctx.fill();
     }
 
-    // 6. Player directional arrow
+    // 6. High-value Loot Pins (Rare items, Support Gems, Unique items)
+    const lootPins = getVisibleLootPins(state);
+    const pinMargin = this.overlayMode ? 11 : 7;
+    for (const pin of lootPins) {
+      const pos = projectWorldToMinimap(pin.x, pin.y, tileSize, viewport);
+      if (!isPinInViewport(pos.x, pos.y, viewport, pinMargin)) continue;
+      drawLootPin(ctx, pin, pos.x, pos.y, this.overlayMode);
+    }
+
+    // 7. Player directional arrow
     const plx = toMapX(state.player.x);
     const ply = toMapY(state.player.y);
     ctx.save();
