@@ -484,11 +484,6 @@ export interface GameState {
   paused: boolean;
   hitstopTimer: number;
   floor: number;
-  wave: number;
-  waveState: 'active' | 'intermission';
-  waveTimer: number;
-  enemiesToSpawn: number;
-  spawnTimer: number;
   kills: number;
   bossSlain: boolean;
   waveBannerText: string;

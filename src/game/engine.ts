@@ -134,11 +134,6 @@ export function createInitialGameState(seed?: number): GameState {
     paused: false,
     hitstopTimer: 0,
     floor: 1,
-    wave: 1,
-    waveState: 'active',
-    waveTimer: 0,
-    enemiesToSpawn: 0,
-    spawnTimer: 0,
     kills: 0,
     bossSlain: false,
     waveBannerText: 'FLOOR 1 — THE ASHEN CRYPT',
@@ -229,7 +224,6 @@ export function descendToNextFloor(state: GameState, seed?: number): boolean {
   const generated = generateDungeon(nextFloor, seed);
 
   state.floor = nextFloor;
-  state.wave = nextFloor;
   state.bossSlain = false;
   state.world = generated.world;
   state.destructibles = generated.destructibles;

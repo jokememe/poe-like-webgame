@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { createArenaWorld, pointHitsObstacle, resolveWorldCollision } from '../src/game/world';
+import type { WorldMap } from '../src/game/types';
+import { pointHitsObstacle, resolveWorldCollision } from '../src/game/world';
+
+function createTestWorld(): WorldMap {
+  return {
+    width: 1200,
+    height: 900,
+    tileSize: 64,
+    wallThickness: 48,
+    obstacles: [
+      { id: 'pillar_1', x: 520, y: 380, w: 72, h: 72, kind: 'pillar' },
+    ],
+    braziers: [],
+  };
+}
 
 describe('World Arena & Collision Resolution', () => {
   it('clamps entities inside arena perimeter walls', () => {
-    const world = createArenaWorld();
+    const world = createTestWorld();
     const radius = 17;
 
     const topLeft = resolveWorldCollision({ x: -100, y: -50 }, radius, world);
@@ -20,7 +34,7 @@ describe('World Arena & Collision Resolution', () => {
   });
 
   it('pushes entities out of solid obstacles', () => {
-    const world = createArenaWorld();
+    const world = createTestWorld();
     const pillar = world.obstacles[0];
     const radius = 16;
 
