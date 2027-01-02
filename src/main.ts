@@ -323,6 +323,19 @@ canvas.addEventListener('mousemove', (e) => {
   updateHoverTargets();
 });
 
+function handleGroundPickupClick(
+  entity: { id: string; x: number; y: number },
+  pickup: (state: GameState, id: string) => boolean
+): void {
+  const dist = Math.hypot(entity.x - state.player.x, entity.y - state.player.y);
+  if (dist <= 95) {
+    pickup(state, entity.id);
+  } else {
+    state.player.moveTarget = { x: entity.x, y: entity.y };
+    state.player.pendingLootId = entity.id;
+  }
+}
+
 canvas.addEventListener('mousedown', (e) => {
   mouseScreenX = e.clientX;
   mouseScreenY = e.clientY;
@@ -336,26 +349,14 @@ canvas.addEventListener('mousedown', (e) => {
     // 1. Check ground Support Gem click
     const clickedGem = findGemAtScreenPos(state, mouseScreenX, mouseScreenY);
     if (clickedGem) {
-      const dist = Math.hypot(clickedGem.x - state.player.x, clickedGem.y - state.player.y);
-      if (dist <= 95) {
-        pickupGroundGem(state, clickedGem.id);
-      } else {
-        state.player.moveTarget = { x: clickedGem.x, y: clickedGem.y };
-        state.player.pendingLootId = clickedGem.id;
-      }
+      handleGroundPickupClick(clickedGem, pickupGroundGem);
       return;
     }
 
     // 2. Check ground loot click
     const clickedLoot = findLootAtScreenPos(state, mouseScreenX, mouseScreenY);
     if (clickedLoot) {
-      const dist = Math.hypot(clickedLoot.x - state.player.x, clickedLoot.y - state.player.y);
-      if (dist <= 95) {
-        pickupGroundLoot(state, clickedLoot.id);
-      } else {
-        state.player.moveTarget = { x: clickedLoot.x, y: clickedLoot.y };
-        state.player.pendingLootId = clickedLoot.id;
-      }
+      handleGroundPickupClick(clickedLoot, pickupGroundLoot);
       return;
     }
 
