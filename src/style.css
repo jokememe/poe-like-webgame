@@ -158,7 +158,7 @@ body,
   right: 14px;
   z-index: 25;
   display: flex;
-  gap: 7px;
+  gap: 6px;
 }
 
 .hud-nav-btn {
@@ -167,13 +167,13 @@ body,
   color: var(--text-main);
   border: 1px solid #6b5436;
   border-radius: 5px;
-  padding: 6px 10px;
+  padding: 5px 8px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   box-shadow:
     inset 0 1px 0 rgba(255, 224, 150, 0.16),
     0 4px 12px rgba(0, 0, 0, 0.68);
@@ -197,6 +197,12 @@ body,
 .hud-nav-btn.is-muted {
   border-color: #6b3838;
   color: #b79c9c;
+}
+
+.hud-nav-btn.is-reduced-motion {
+  border-color: #5b7f96;
+  background: linear-gradient(180deg, #202c3a 0%, #131a24 65%, #0c1118 100%);
+  color: #d4e6f2;
 }
 
 .svg-icon {
@@ -499,6 +505,45 @@ body,
     transform: translateY(0.8px) scaleX(0.97);
     opacity: 1;
   }
+}
+
+/* Reduced-motion guards (WCAG 2.2 SC 2.2.2 / 2.3.3 — C39) */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduced-motion="false"]) .globe-wrap,
+  html:not([data-reduced-motion="false"]) .globe-wrap *,
+  html:not([data-reduced-motion="false"]) .globe-liquid-swirl,
+  html:not([data-reduced-motion="false"]) .globe-meniscus,
+  html:not([data-reduced-motion="false"]) .life-globe-wrap.is-low-life .globe-socket {
+    animation: none !important;
+  }
+
+  html:not([data-reduced-motion="false"]) .life-globe-wrap.is-low-life .globe-socket {
+    border-color: #d62839;
+    box-shadow:
+      inset 0 2px 3px rgba(214, 130, 138, 0.22),
+      inset 0 -5px 12px rgba(0, 0, 0, 0.92),
+      inset 0 0 0 2px rgba(196, 26, 40, 0.65),
+      0 0 18px rgba(214, 34, 48, 0.78),
+      0 8px 22px rgba(0, 0, 0, 0.92);
+  }
+}
+
+html[data-reduced-motion="true"] .globe-wrap,
+html[data-reduced-motion="true"] .globe-wrap *,
+html[data-reduced-motion="true"] .globe-liquid-swirl,
+html[data-reduced-motion="true"] .globe-meniscus,
+html[data-reduced-motion="true"] .life-globe-wrap.is-low-life .globe-socket {
+  animation: none !important;
+}
+
+html[data-reduced-motion="true"] .life-globe-wrap.is-low-life .globe-socket {
+  border-color: #d62839;
+  box-shadow:
+    inset 0 2px 3px rgba(214, 130, 138, 0.22),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.92),
+    inset 0 0 0 2px rgba(196, 26, 40, 0.65),
+    0 0 18px rgba(214, 34, 48, 0.78),
+    0 8px 22px rgba(0, 0, 0, 0.92);
 }
 
 /* Thick blown smoked-obsidian glass inner rim vignette */

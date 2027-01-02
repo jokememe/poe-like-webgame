@@ -23,6 +23,7 @@ import {
   type InputState,
 } from './game/engine';
 import { SUPPORT_GEMS } from './game/gems';
+import { motionPreferences } from './game/motionPreferences';
 import type { GameState, SkillId } from './game/types';
 import {
   ThreeRenderer,
@@ -51,8 +52,10 @@ const minimap = new MinimapView(minimapRoot);
 const tooltip = new TooltipController(tooltipRoot);
 const sound = new SoundEngine();
 
-// Expose read/test hook for verification tooling
+// Expose read/test hooks for verification tooling
 (window as unknown as { __ASHEN_STATE__?: () => GameState }).__ASHEN_STATE__ = () => state;
+(window as unknown as { __ASHEN_MOTION__?: typeof motionPreferences }).__ASHEN_MOTION__ =
+  motionPreferences;
 
 const unlockAudioOnce = () => {
   sound.unlock();
@@ -122,6 +125,11 @@ const hud = new HudView(
       hud.setHelpOpen(next);
       syncPauseState();
     },
+    onToggleMotion: () => {
+      const reduced = motionPreferences.toggle();
+      hud.setReducedMotion(reduced);
+      sound.play({ kind: 'uiClick' });
+    },
     onToggleMute: () => {
       const muted = sound.toggleMute();
       hud.setMuted(muted);
@@ -142,6 +150,11 @@ const hud = new HudView(
   },
   tooltip
 );
+
+hud.setReducedMotion(motionPreferences.isReducedMotion());
+motionPreferences.subscribe((reduced) => {
+  hud.setReducedMotion(reduced);
+});
 
 const inventoryPanel = new InventoryPanel(
   invRoot,
@@ -274,6 +287,13 @@ window.addEventListener('keydown', (e) => {
     if (next) passiveTreePanel.setOpen(false);
     hud.setHelpOpen(next);
     syncPauseState();
+    return;
+  }
+
+  if (code === 'KeyV') {
+    const reduced = motionPreferences.toggle();
+    hud.setReducedMotion(reduced);
+    sound.play({ kind: 'uiClick' });
     return;
   }
 

@@ -4,6 +4,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { getFogStateAtWorld } from '../game/dungeon';
 import { SUPPORT_GEMS } from '../game/gems';
+import {
+  motionPreferences,
+  type MotionPreferences,
+} from '../game/motionPreferences';
 import type {
   Enemy,
   GameState,
@@ -13,6 +17,9 @@ import type {
   Vec2,
   WorldMap,
 } from '../game/types';
+
+// Strictly below 1.5 Hz (8 / 2π ≈ 1.27 Hz) to satisfy WCAG 2.2 SC 2.3.1 (< 3 Hz)
+export const BOSS_TELEGRAPH_PULSE_RAD_PER_SEC = 8;
 
 interface EntityRig {
   group: THREE.Group;
@@ -145,7 +152,8 @@ export class ThreeRenderer {
 
   constructor(
     private webglCanvas: HTMLCanvasElement,
-    overlayCanvas: HTMLCanvasElement
+    overlayCanvas: HTMLCanvasElement,
+    private motionPrefs: MotionPreferences = motionPreferences
   ) {
     this.overlayCanvas = overlayCanvas;
     const octx = overlayCanvas.getContext('2d');
@@ -155,6 +163,11 @@ export class ThreeRenderer {
     this.overlayCtx = octx;
 
     this.initThree();
+    this.motionPrefs.subscribe((reduced) => {
+      if (this.bloomPass) {
+        this.bloomPass.enabled = !reduced;
+      }
+    });
     this.resize();
   }
 
@@ -263,6 +276,7 @@ export class ThreeRenderer {
         0.34,
         0.78
       );
+      this.bloomPass.enabled = !this.motionPrefs.isReducedMotion();
       this.composer.addPass(renderPass);
       this.composer.addPass(this.bloomPass);
       this.usePostProcessing = true;
@@ -1429,7 +1443,8 @@ export class ThreeRenderer {
       this.updateEntities(state);
       this.updateTransientVfxAndLights(state);
 
-      if (this.usePostProcessing && this.composer) {
+      const reduced = this.motionPrefs.isReducedMotion();
+      if (this.usePostProcessing && this.composer && !reduced) {
         try {
           this.composer.render();
         } catch {
@@ -1445,8 +1460,9 @@ export class ThreeRenderer {
   }
 
   private updateCamera(state: GameState): void {
-    const shakeX = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
-    const shakeZ = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
+    const allowShake = !this.motionPrefs.isReducedMotion() && state.shakeIntensity > 0;
+    const shakeX = allowShake ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
+    const shakeZ = allowShake ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
 
     const cx = state.camera.x + shakeX;
     const cz = state.camera.y + shakeZ;
@@ -1509,10 +1525,11 @@ export class ThreeRenderer {
       }))
       .sort((a, b) => a.distSq - b.distSq);
 
+    const reduced = this.motionPrefs.isReducedMotion();
     for (let i = 0; i < this.brazierFlames.length; i++) {
       const bf = this.brazierFlames[i];
-      const flicker = 0.88 + Math.sin(state.time * 11 + bf.phase) * 0.14;
-      const heightFlicker = 0.92 + Math.cos(state.time * 14 + bf.phase) * 0.22;
+      const flicker = reduced ? 1.0 : 0.88 + Math.sin(state.time * 11 + bf.phase) * 0.14;
+      const heightFlicker = reduced ? 1.0 : 0.92 + Math.cos(state.time * 14 + bf.phase) * 0.22;
       bf.mesh.scale.set(flicker, heightFlicker, flicker);
       bf.innerMesh.scale.set(flicker * 0.95, heightFlicker * 1.05, flicker * 0.95);
     }
@@ -1521,7 +1538,7 @@ export class ThreeRenderer {
       const pl = this.brazierLights[i];
       const entry = scoredBraziers[i];
       if (entry && entry.distSq < 950 * 950) {
-        const flicker = 1.0 + Math.sin(state.time * 12 + entry.b.phase) * 0.15;
+        const flicker = reduced ? 1.0 : 1.0 + Math.sin(state.time * 12 + entry.b.phase) * 0.15;
         pl.color.setHex(entry.b.color);
         pl.intensity = 2350 * flicker;
         pl.position.set(entry.b.x, 66, entry.b.y);
@@ -1641,9 +1658,16 @@ export class ThreeRenderer {
       }
     }
 
-    // Hit flash on player
-    this.playerRig.bodyMat.emissive.setHex(player.hitFlashTimer > 0 ? 0xd92626 : 0x000000);
-    this.playerRig.bodyMat.emissiveIntensity = player.hitFlashTimer > 0 ? 1.1 : 0;
+    const reduced = this.motionPrefs.isReducedMotion();
+
+    // Hit flash on player (softened in reduced-motion mode)
+    if (player.hitFlashTimer > 0) {
+      this.playerRig.bodyMat.emissive.setHex(reduced ? 0x8a2424 : 0xd92626);
+      this.playerRig.bodyMat.emissiveIntensity = reduced ? 0.35 : 1.1;
+    } else {
+      this.playerRig.bodyMat.emissive.setHex(0x000000);
+      this.playerRig.bodyMat.emissiveIntensity = 0;
+    }
 
     // Sync Enemies
     const activeIds = new Set<string>();
@@ -1698,8 +1722,8 @@ export class ThreeRenderer {
       }
 
       if (enemy.hitFlashTimer > 0) {
-        rig.bodyMat.emissive.setHex(0xffffff);
-        rig.bodyMat.emissiveIntensity = 1.05;
+        rig.bodyMat.emissive.setHex(reduced ? 0xc8b89a : 0xffffff);
+        rig.bodyMat.emissiveIntensity = reduced ? 0.32 : 1.05;
       } else if (enemy.chillTimer > 0) {
         rig.bodyMat.emissive.setHex(0x4ac4ff);
         rig.bodyMat.emissiveIntensity = 0.62;
@@ -1744,10 +1768,14 @@ export class ThreeRenderer {
       this.transientGroup.add(mesh);
     }
 
-    // 2. Boss Ground Telegraphs (crisp outer ring + expanding inner fill + pulsing warning rune!)
+    const reduced = this.motionPrefs.isReducedMotion();
+
+    // 2. Boss Ground Telegraphs (crisp outer ring + expanding inner fill + pulsing warning rune)
     for (const t of state.bossTelegraphs) {
       const progress = Math.min(1, t.elapsed / Math.max(0.01, t.duration));
-      const pulse = 0.78 + Math.sin(state.time * 18) * 0.22;
+      const pulse = reduced
+        ? 0.88
+        : 0.78 + Math.sin(state.time * BOSS_TELEGRAPH_PULSE_RAD_PER_SEC) * 0.22;
       const imminent = progress > 0.78;
 
       if (t.kind === 'slam' || t.kind === 'nova') {
@@ -1798,10 +1826,10 @@ export class ThreeRenderer {
         fill.scale.setScalar(Math.max(4, t.radius * progress));
         this.transientGroup.add(fill);
 
-        // Pulsing rotating warning rune cross inside the telegraph
+        // Warning rune cross inside the telegraph (frozen rotation in reduced-motion mode)
         const runeGroup = new THREE.Group();
         runeGroup.position.set(t.x, 1.75, t.y);
-        runeGroup.rotation.y = state.time * 1.8;
+        runeGroup.rotation.y = reduced ? 0 : state.time * 1.8;
         const runeMat = new THREE.MeshBasicMaterial({
           color: imminent ? 0xfff0b0 : 0xffa042,
           transparent: true,
@@ -2043,7 +2071,7 @@ export class ThreeRenderer {
         blast.scale.set(r, r * 0.48, r);
         this.transientGroup.add(blast);
 
-        if (t < 0.45) {
+        if (!reduced && t < 0.45) {
           const flash = new THREE.Mesh(
             this.sharedSphereGeo,
             new THREE.MeshBasicMaterial({
