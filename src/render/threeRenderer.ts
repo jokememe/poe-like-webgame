@@ -62,6 +62,53 @@ const RARITY_STYLES: Record<
   },
 };
 
+export function disposeObject3DResources(
+  root: THREE.Object3D,
+  sharedGeometries: ReadonlySet<THREE.BufferGeometry> = new Set(),
+  sharedMaterials: ReadonlySet<THREE.Material> = new Set()
+): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const instancedMeshes = new Set<THREE.InstancedMesh>();
+
+  root.traverse((obj) => {
+    if (obj instanceof THREE.InstancedMesh) {
+      instancedMeshes.add(obj);
+    }
+
+    const renderable = obj as THREE.Object3D & {
+      geometry?: THREE.BufferGeometry;
+      material?: THREE.Material | THREE.Material[];
+    };
+
+    if (renderable.geometry && !sharedGeometries.has(renderable.geometry)) {
+      geometries.add(renderable.geometry);
+    }
+
+    if (renderable.material) {
+      if (Array.isArray(renderable.material)) {
+        for (const mat of renderable.material) {
+          if (mat && !sharedMaterials.has(mat)) {
+            materials.add(mat);
+          }
+        }
+      } else if (!sharedMaterials.has(renderable.material)) {
+        materials.add(renderable.material);
+      }
+    }
+  });
+
+  for (const geometry of geometries) {
+    geometry.dispose();
+  }
+  for (const material of materials) {
+    material.dispose();
+  }
+  for (const instancedMesh of instancedMeshes) {
+    instancedMesh.dispose();
+  }
+}
+
 export class ThreeRenderer {
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
@@ -554,7 +601,7 @@ export class ThreeRenderer {
 
   private rebuildWorld(state: GameState): void {
     this.builtWorldRef = state.world;
-    this.clearGroup(this.worldGroup);
+    this.clearGroup(this.worldGroup, true);
     this.brazierFlames = [];
     this.propMeshes.clear();
     this.shrineMeshes.clear();
@@ -979,24 +1026,11 @@ export class ThreeRenderer {
   }
 
   private clearGroup(group: THREE.Group, disposeTransient = false): void {
+    if (disposeTransient) {
+      disposeObject3DResources(group, this.sharedGeos);
+    }
     while (group.children.length > 0) {
-      const child = group.children[0];
-      group.remove(child);
-      if (disposeTransient) {
-        child.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.geometry && !this.sharedGeos.has(mesh.geometry)) {
-            mesh.geometry.dispose();
-          }
-          if (mesh.material) {
-            if (Array.isArray(mesh.material)) {
-              for (const m of mesh.material) m.dispose();
-            } else {
-              mesh.material.dispose();
-            }
-          }
-        });
-      }
+      group.remove(group.children[0]);
     }
   }
 
@@ -1712,6 +1746,7 @@ export class ThreeRenderer {
     for (const [id, rig] of this.enemyRigs.entries()) {
       if (!activeIds.has(id)) {
         this.dynamicGroup.remove(rig.group);
+        disposeObject3DResources(rig.group, this.sharedGeos);
         this.enemyRigs.delete(id);
       }
     }
