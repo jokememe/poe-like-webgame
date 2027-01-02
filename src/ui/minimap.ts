@@ -1,5 +1,6 @@
 import { getFogStateAtWorld } from '../game/dungeon';
 import type { GameState } from '../game/types';
+import { setImageCanvasA11y, setLandmark } from './a11y';
 
 /**
  * Path of Exile-style dual-mode Minimap:
@@ -7,15 +8,16 @@ import type { GameState } from '../game/types';
  * - Expanded translucent centered overlay map toggled via `Tab`
  */
 export class MinimapView {
-  private container: HTMLDivElement;
+  private container: HTMLElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private headerEl: HTMLDivElement;
   private overlayMode = false;
 
   constructor(root: HTMLElement) {
-    this.container = document.createElement('div');
+    this.container = document.createElement('aside');
     this.container.className = 'minimap-container mode-corner';
+    setLandmark(this.container, 'Dungeon minimap');
     this.container.innerHTML = `
       <div class="minimap-header">
         <span id="minimap-title">THE ASHEN CRYPT · FL 1</span>
@@ -27,6 +29,7 @@ export class MinimapView {
 
     this.headerEl = this.container.querySelector('#minimap-title')!;
     this.canvas = this.container.querySelector('#minimap-canvas')!;
+    setImageCanvasA11y(this.canvas, 'Dungeon floor 1 minimap');
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('Could not initialize minimap 2D context');
     this.ctx = ctx;
@@ -64,6 +67,12 @@ export class MinimapView {
     this.headerEl.textContent = this.overlayMode
       ? `ASHEN CRYPT — FLOOR ${state.floor} (TAB TO COLLAPSE)`
       : `CRYPT · FLOOR ${state.floor}`;
+    setImageCanvasA11y(
+      this.canvas,
+      this.overlayMode
+        ? `Expanded dungeon floor ${state.floor} overlay map`
+        : `Dungeon floor ${state.floor} minimap`
+    );
 
     const ctx = this.ctx;
     ctx.clearRect(0, 0, targetW, targetH);
