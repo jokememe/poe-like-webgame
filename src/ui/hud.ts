@@ -2,7 +2,7 @@ import { SKILL_ORDER, SKILLS } from '../game/combat';
 import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
 import type { GameState, SkillId } from '../game/types';
-import { FLASK_SVG_ICONS, GLOBE_FILIGREE_SVG, HUD_SVG_ICONS, SKILL_SVG_ICONS } from './icons';
+import { createGlobeBezelSvg, FLASK_SVG_ICONS, HUD_SVG_ICONS, SKILL_SVG_ICONS } from './icons';
 import type { TooltipController } from './tooltip';
 
 export interface HudCallbacks {
@@ -38,6 +38,7 @@ export class HudView {
   private lifeGlobeWrapEl!: HTMLElement;
   private lifeFillEl!: HTMLElement;
   private lifeTextEl!: HTMLElement;
+  private manaGlobeWrapEl!: HTMLElement;
   private manaFillEl!: HTMLElement;
   private manaTextEl!: HTMLElement;
   private xpFillEl!: HTMLElement;
@@ -160,25 +161,20 @@ export class HudView {
 
       <div class="hud-bottom">
         <div class="hud-dock">
-          <div id="life-globe-wrap" class="globe-wrap life-globe-wrap">
-            <div class="globe-frame">
-              <div class="globe life-globe">
-                <div id="life-globe-fill" class="globe-fill life-fill">
-                  <div class="globe-wave wave-back"></div>
-                  <div class="globe-wave wave-front"></div>
-                  <div class="globe-bubbles">
-                    <span class="bubble b1"></span>
-                    <span class="bubble b2"></span>
-                    <span class="bubble b3"></span>
+          <div id="life-globe-wrap" class="globe-wrap life-globe-wrap" title="Life: 120 / 120" aria-label="Life: 120 / 120">
+            <div class="globe-socket">
+              <div class="globe-frame">
+                <div class="globe life-globe">
+                  <div id="life-globe-fill" class="globe-fill life-fill is-full">
+                    <div class="globe-liquid-swirl"></div>
+                    <div class="globe-meniscus"></div>
                   </div>
+                  <div class="globe-inner-shadow"></div>
+                  <div id="life-globe-text" class="globe-text">120 / 120</div>
                 </div>
-                <div class="globe-inner-shadow"></div>
-                <div class="globe-gloss"></div>
-                <div id="life-globe-text" class="globe-text">120 / 120</div>
+                ${createGlobeBezelSvg('life')}
               </div>
-              ${GLOBE_FILIGREE_SVG}
             </div>
-            <div class="globe-label">LIFE</div>
           </div>
 
           <div class="hud-center-console">
@@ -208,25 +204,20 @@ export class HudView {
             </div>
           </div>
 
-          <div class="globe-wrap mana-globe-wrap">
-            <div class="globe-frame">
-              <div class="globe mana-globe">
-                <div id="mana-globe-fill" class="globe-fill mana-fill">
-                  <div class="globe-wave wave-back"></div>
-                  <div class="globe-wave wave-front"></div>
-                  <div class="globe-bubbles">
-                    <span class="bubble b1"></span>
-                    <span class="bubble b2"></span>
-                    <span class="bubble b3"></span>
+          <div id="mana-globe-wrap" class="globe-wrap mana-globe-wrap" title="Mana: 70 / 70" aria-label="Mana: 70 / 70">
+            <div class="globe-socket">
+              <div class="globe-frame">
+                <div class="globe mana-globe">
+                  <div id="mana-globe-fill" class="globe-fill mana-fill is-full">
+                    <div class="globe-liquid-swirl"></div>
+                    <div class="globe-meniscus"></div>
                   </div>
+                  <div class="globe-inner-shadow"></div>
+                  <div id="mana-globe-text" class="globe-text">70 / 70</div>
                 </div>
-                <div class="globe-inner-shadow"></div>
-                <div class="globe-gloss"></div>
-                <div id="mana-globe-text" class="globe-text">70 / 70</div>
+                ${createGlobeBezelSvg('mana')}
               </div>
-              ${GLOBE_FILIGREE_SVG}
             </div>
-            <div class="globe-label">MANA</div>
           </div>
         </div>
       </div>
@@ -292,6 +283,7 @@ export class HudView {
     this.lifeGlobeWrapEl = requireElement(root, '#life-globe-wrap');
     this.lifeFillEl = requireElement(root, '#life-globe-fill');
     this.lifeTextEl = requireElement(root, '#life-globe-text');
+    this.manaGlobeWrapEl = requireElement(root, '#mana-globe-wrap');
     this.manaFillEl = requireElement(root, '#mana-globe-fill');
     this.manaTextEl = requireElement(root, '#mana-globe-text');
     this.xpFillEl = requireElement(root, '#xp-bar-fill');
@@ -404,7 +396,7 @@ export class HudView {
       this.buffsEl.innerHTML = '';
     }
 
-    // Life & Mana globes + Low-HP danger pulse
+    // Life & Mana globes + subtle atmospheric low-life rim pulse
     const lifePct = Math.max(
       0,
       Math.min(100, (player.life / Math.max(1, player.stats.maxLife)) * 100)
@@ -413,11 +405,24 @@ export class HudView {
       0,
       Math.min(100, (player.mana / Math.max(1, player.stats.maxMana)) * 100)
     );
+    const lifeCur = Math.ceil(player.life);
+    const manaCur = Math.floor(player.mana);
     this.lifeFillEl.style.height = `${lifePct}%`;
-    this.lifeTextEl.textContent = `${Math.ceil(player.life)} / ${player.stats.maxLife}`;
+    this.lifeFillEl.classList.toggle('is-empty', lifePct <= 0.5);
+    this.lifeFillEl.classList.toggle('is-full', lifePct >= 98.5);
+    this.lifeTextEl.textContent = `${lifeCur} / ${player.stats.maxLife}`;
+    const lifeTooltip = `Life: ${lifeCur} / ${player.stats.maxLife} (${Math.round(lifePct)}%)`;
+    this.lifeGlobeWrapEl.title = lifeTooltip;
+    this.lifeGlobeWrapEl.setAttribute('aria-label', lifeTooltip);
     this.lifeGlobeWrapEl.classList.toggle('is-low-life', lifePct > 0 && lifePct <= 35);
+
     this.manaFillEl.style.height = `${manaPct}%`;
-    this.manaTextEl.textContent = `${Math.floor(player.mana)} / ${player.stats.maxMana}`;
+    this.manaFillEl.classList.toggle('is-empty', manaPct <= 0.5);
+    this.manaFillEl.classList.toggle('is-full', manaPct >= 98.5);
+    this.manaTextEl.textContent = `${manaCur} / ${player.stats.maxMana}`;
+    const manaTooltip = `Mana: ${manaCur} / ${player.stats.maxMana} (${Math.round(manaPct)}%)`;
+    this.manaGlobeWrapEl.title = manaTooltip;
+    this.manaGlobeWrapEl.setAttribute('aria-label', manaTooltip);
 
     // XP Bar
     const xpPct = Math.max(0, Math.min(100, (player.xp / Math.max(1, player.xpToNext)) * 100));
