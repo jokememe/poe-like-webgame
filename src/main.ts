@@ -25,6 +25,11 @@ import {
 import { SUPPORT_GEMS } from './game/gems';
 import type { GameState, SkillId } from './game/types';
 import {
+  KeybindingStore,
+  KeyboardRouter,
+  type ShortcutActionId,
+} from './input/keyboardRouter';
+import {
   ThreeRenderer,
   findGemAtScreenPos,
   findLootAtScreenPos,
@@ -46,8 +51,9 @@ const ptRoot = document.getElementById('passive-tree-root') as HTMLElement;
 const tooltipRoot = document.getElementById('tooltip-root') as HTMLElement;
 
 let state: GameState = createInitialGameState();
+const keybindings = new KeybindingStore();
 const renderer = new ThreeRenderer(canvas, overlayCanvas);
-const minimap = new MinimapView(minimapRoot);
+const minimap = new MinimapView(minimapRoot, keybindings);
 const tooltip = new TooltipController(tooltipRoot);
 const sound = new SoundEngine();
 
@@ -60,14 +66,95 @@ const unlockAudioOnce = () => {
 window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
 window.addEventListener('keydown', unlockAudioOnce, { passive: true });
 
-const pressedKeys = new Set<string>();
 let mouseScreenX = window.innerWidth / 2;
 let mouseScreenY = window.innerHeight / 2;
 let mouseLeftHeld = false;
 let mouseRightHeld = false;
+let keyboardRouter: KeyboardRouter | null = null;
+
+function blurHiddenFocus(): void {
+  if (
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.closest('.hidden')
+  ) {
+    document.activeElement.blur();
+  }
+}
 
 function syncPauseState(): void {
-  state.paused = passiveTreePanel.isOpen() || hud.isHelpOpen();
+  const paused = passiveTreePanel.isOpen() || hud.isHelpOpen();
+  state.paused = paused;
+  if (paused || inventoryPanel.isOpen() || gemPanel.isOpen()) {
+    keyboardRouter?.clearPressedKeys();
+  }
+  blurHiddenFocus();
+}
+
+function toggleInventory(): void {
+  const next = !inventoryPanel.isOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+    gemPanel.setOpen(false);
+    keyboardRouter?.clearPressedKeys();
+  }
+  inventoryPanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function toggleGems(): void {
+  const next = !gemPanel.isOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+    inventoryPanel.setOpen(false);
+    keyboardRouter?.clearPressedKeys();
+  }
+  gemPanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function togglePassiveTree(): void {
+  const next = !passiveTreePanel.isOpen();
+  if (next) {
+    inventoryPanel.setOpen(false);
+    gemPanel.setOpen(false);
+    hud.setHelpOpen(false);
+    keyboardRouter?.clearPressedKeys();
+  }
+  passiveTreePanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function toggleMinimap(): void {
+  minimap.toggleOverlay();
+  sound.play({ kind: 'uiClick' });
+}
+
+function toggleHelp(): void {
+  const next = !hud.isHelpOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+    keyboardRouter?.clearPressedKeys();
+  }
+  hud.setHelpOpen(next);
+  syncPauseState();
+}
+
+function toggleMute(): void {
+  const muted = sound.toggleMute();
+  hud.setMuted(muted);
+  if (!muted) {
+    sound.unlock();
+    sound.play({ kind: 'uiClick' });
+  }
+}
+
+function handleEscape(): void {
+  if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
+  else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
+  else if (gemPanel.isOpen()) gemPanel.setOpen(false);
+  else if (hud.isHelpOpen()) hud.setHelpOpen(false);
+  else if (minimap.isOverlayMode()) minimap.setOverlayMode(false);
+  syncPauseState();
 }
 
 const hud = new HudView(
@@ -82,53 +169,14 @@ const hud = new HudView(
       if (state.paused || state.player.dead) return;
       useFlask(state, kind);
     },
-    onToggleInventory: () => {
-      const next = !inventoryPanel.isOpen();
-      if (next) {
-        passiveTreePanel.setOpen(false);
-        gemPanel.setOpen(false);
-      }
-      inventoryPanel.setOpen(next, state);
-      syncPauseState();
-    },
-    onToggleGems: () => {
-      const next = !gemPanel.isOpen();
-      if (next) {
-        passiveTreePanel.setOpen(false);
-        inventoryPanel.setOpen(false);
-      }
-      gemPanel.setOpen(next, state);
-      syncPauseState();
-    },
-    onTogglePassiveTree: () => {
-      const next = !passiveTreePanel.isOpen();
-      if (next) {
-        inventoryPanel.setOpen(false);
-        gemPanel.setOpen(false);
-        hud.setHelpOpen(false);
-      }
-      passiveTreePanel.setOpen(next, state);
-      syncPauseState();
-    },
-    onToggleMinimap: () => {
-      minimap.toggleOverlay();
-      sound.play({ kind: 'uiClick' });
-    },
-    onToggleHelp: () => {
-      const next = !hud.isHelpOpen();
-      if (next) {
-        passiveTreePanel.setOpen(false);
-      }
-      hud.setHelpOpen(next);
-      syncPauseState();
-    },
-    onToggleMute: () => {
-      const muted = sound.toggleMute();
-      hud.setMuted(muted);
-      if (!muted) {
-        sound.unlock();
-        sound.play({ kind: 'uiClick' });
-      }
+    onToggleInventory: toggleInventory,
+    onToggleGems: toggleGems,
+    onTogglePassiveTree: togglePassiveTree,
+    onToggleMinimap: toggleMinimap,
+    onToggleHelp: toggleHelp,
+    onToggleMute: toggleMute,
+    onRemapCaptureChange: (capturing) => {
+      keyboardRouter?.setCapturingRemap(capturing);
     },
     onRestart: () => {
       state = createInitialGameState();
@@ -137,10 +185,12 @@ const hud = new HudView(
       passiveTreePanel.setOpen(false);
       hud.setHelpOpen(false);
       minimap.setOverlayMode(false);
+      keyboardRouter?.clearPressedKeys();
       syncPauseState();
     },
   },
-  tooltip
+  tooltip,
+  keybindings
 );
 
 const inventoryPanel = new InventoryPanel(
@@ -217,105 +267,67 @@ const passiveTreePanel = new PassiveTreePanel(
 // === INPUT HANDLING ===
 window.addEventListener('resize', () => renderer.resize());
 
-window.addEventListener('keydown', (e) => {
-  const code = e.code;
-  if (
-    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)
-  ) {
-    e.preventDefault();
-  }
-
-  pressedKeys.add(code);
-
-  if (e.repeat) return;
-
-  if (code === 'Tab') {
-    minimap.toggleOverlay();
-    sound.play({ kind: 'uiClick' });
-    return;
-  }
-
-  if (code === 'KeyI') {
-    const next = !inventoryPanel.isOpen();
-    if (next) {
-      passiveTreePanel.setOpen(false);
-      gemPanel.setOpen(false);
-    }
-    inventoryPanel.setOpen(next, state);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyK') {
-    const next = !gemPanel.isOpen();
-    if (next) {
-      passiveTreePanel.setOpen(false);
-      inventoryPanel.setOpen(false);
-    }
-    gemPanel.setOpen(next, state);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyP' || code === 'KeyT') {
-    const next = !passiveTreePanel.isOpen();
-    if (next) {
-      inventoryPanel.setOpen(false);
-      gemPanel.setOpen(false);
-      hud.setHelpOpen(false);
-    }
-    passiveTreePanel.setOpen(next, state);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyH') {
-    const next = !hud.isHelpOpen();
-    if (next) passiveTreePanel.setOpen(false);
-    hud.setHelpOpen(next);
-    syncPauseState();
-    return;
-  }
-
-  if (code === 'KeyM') {
-    const muted = sound.toggleMute();
-    hud.setMuted(muted);
-    if (!muted) {
-      sound.unlock();
-      sound.play({ kind: 'uiClick' });
-    }
-    return;
-  }
-
-  if (code === 'Escape') {
-    if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
-    else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
-    else if (gemPanel.isOpen()) gemPanel.setOpen(false);
-    else if (hud.isHelpOpen()) hud.setHelpOpen(false);
-    else if (minimap.isOverlayMode()) minimap.setOverlayMode(false);
-    syncPauseState();
-    return;
+function dispatchShortcutAction(action: ShortcutActionId): void {
+  switch (action) {
+    case 'toggleMinimap':
+      toggleMinimap();
+      return;
+    case 'toggleInventory':
+      toggleInventory();
+      return;
+    case 'toggleGems':
+      toggleGems();
+      return;
+    case 'togglePassiveTree':
+      togglePassiveTree();
+      return;
+    case 'toggleHelp':
+      toggleHelp();
+      return;
+    case 'toggleMute':
+      toggleMute();
+      return;
   }
 
   if (state.paused || state.player.dead) return;
 
   const cursorWorld = renderer.screenToWorld(mouseScreenX, mouseScreenY, state);
-  if (code === 'KeyQ' || code === 'Digit1') castSkill(state, 'cleave', cursorWorld);
-  else if (code === 'Digit2') castSkill(state, 'fireball', cursorWorld);
-  else if (code === 'KeyE' || code === 'Digit3') {
-    if (!interactNearbyWorldObject(state)) {
-      castSkill(state, 'frostNova', cursorWorld);
-    }
-  } else if (code === 'Space' || code === 'KeyR' || code === 'Digit4') {
-    castSkill(state, 'flameDash', cursorWorld);
-  } else if (code === 'KeyF' || code === 'Digit5') useFlask(state, 'life');
-  else if (code === 'KeyG' || code === 'Digit6') useFlask(state, 'mana');
-  else if (code === 'KeyZ') pickupNearestLoot(state);
-});
+  switch (action) {
+    case 'castCleave':
+      castSkill(state, 'cleave', cursorWorld);
+      break;
+    case 'castFireball':
+      castSkill(state, 'fireball', cursorWorld);
+      break;
+    case 'castFrostNova':
+      if (!interactNearbyWorldObject(state)) {
+        castSkill(state, 'frostNova', cursorWorld);
+      }
+      break;
+    case 'castFlameDash':
+      castSkill(state, 'flameDash', cursorWorld);
+      break;
+    case 'useLifeFlask':
+      useFlask(state, 'life');
+      break;
+    case 'useManaFlask':
+      useFlask(state, 'mana');
+      break;
+    case 'pickupLoot':
+      pickupNearestLoot(state);
+      break;
+  }
+}
 
-window.addEventListener('keyup', (e) => {
-  pressedKeys.delete(e.code);
+keyboardRouter = new KeyboardRouter(keybindings, {
+  onAction: dispatchShortcutAction,
+  onEscape: handleEscape,
+  onBlur: () => {
+    mouseLeftHeld = false;
+    mouseRightHeld = false;
+  },
 });
+keyboardRouter.attach();
 
 canvas.addEventListener('mousemove', (e) => {
   mouseScreenX = e.clientX;
@@ -473,12 +485,13 @@ function updateHoverTargets(): void {
 }
 
 function buildInputState(): InputState {
+  const pressedKeys = keyboardRouter?.getPressedKeys();
   let screenX = 0;
   let screenY = 0;
-  if (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft')) screenX -= 1;
-  if (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight')) screenX += 1;
-  if (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp')) screenY -= 1;
-  if (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown')) screenY += 1;
+  if (pressedKeys?.has('KeyA') || pressedKeys?.has('ArrowLeft')) screenX -= 1;
+  if (pressedKeys?.has('KeyD') || pressedKeys?.has('ArrowRight')) screenX += 1;
+  if (pressedKeys?.has('KeyW') || pressedKeys?.has('ArrowUp')) screenY -= 1;
+  if (pressedKeys?.has('KeyS') || pressedKeys?.has('ArrowDown')) screenY += 1;
 
   // Project WASD/Arrow keys into the 45° isometric camera ground plane
   const invSqrt2 = 0.70710678;
@@ -491,7 +504,7 @@ function buildInputState(): InputState {
     cursorWorld: renderer.screenToWorld(mouseScreenX, mouseScreenY, state),
     mouseLeftHeld,
     mouseRightHeld,
-    shiftHeld: pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight'),
+    shiftHeld: Boolean(pressedKeys?.has('ShiftLeft') || pressedKeys?.has('ShiftRight')),
   };
 }
 

@@ -3,6 +3,13 @@ import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
 import type { GameState, SkillId } from '../game/types';
 import {
+  ACTION_DEFINITIONS,
+  isModifierOnlyCode,
+  isReservedBindingCode,
+  type KeybindingStore,
+  type ShortcutActionId,
+} from '../input/keyboardRouter';
+import {
   FLASK_SVG_ICONS,
   GLOBE_FILIGREE_SVG,
   HUD_SVG_ICONS,
@@ -20,6 +27,7 @@ export interface HudCallbacks {
   onToggleHelp: () => void;
   onToggleMute: () => void;
   onRestart: () => void;
+  onRemapCaptureChange?: (capturing: boolean) => void;
 }
 
 export class HudView {
@@ -62,6 +70,7 @@ export class HudView {
     SkillId,
     {
       btn: HTMLButtonElement;
+      keyEl: HTMLElement;
       manaEl: HTMLElement;
       pipsEl: HTMLElement;
       cdOverlay: HTMLElement;
@@ -71,22 +80,32 @@ export class HudView {
     SkillId,
     {
       btn: HTMLButtonElement;
+      keyEl: HTMLElement;
       manaEl: HTMLElement;
       pipsEl: HTMLElement;
       cdOverlay: HTMLElement;
       cdText: HTMLElement;
     }
   >;
+  private navKbdEls: Partial<Record<ShortcutActionId, HTMLElement>> = {};
+  private lifeFlaskKeyEl!: HTMLElement;
+  private manaFlaskKeyEl!: HTMLElement;
   private deathOverlayEl!: HTMLElement;
   private deathSummaryEl!: HTMLElement;
   private helpModalEl!: HTMLElement;
+  private controlsGridEl!: HTMLElement;
+  private singleKeyToggleEl!: HTMLInputElement;
+  private requireModToggleEl!: HTMLInputElement;
+  private shortcutStatusEl!: HTMLElement;
+  private capturingActionId: ShortcutActionId | null = null;
   private helpOpen = false;
   private latestState: GameState | null = null;
 
   constructor(
     root: HTMLElement,
     private callbacks: HudCallbacks,
-    private tooltip: TooltipController
+    private tooltip: TooltipController,
+    private keybindings: KeybindingStore
   ) {
     root.innerHTML = `
       <div class="hud-top-left">
@@ -132,34 +151,34 @@ export class HudView {
         <button id="btn-inventory" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.inventory}
           <span>Inventory</span>
-          <kbd>I</kbd>
+          <kbd data-shortcut-kbd="toggleInventory">I</kbd>
         </button>
         <button id="btn-gems" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.gems}
           <span>Gems</span>
-          <kbd>K</kbd>
+          <kbd data-shortcut-kbd="toggleGems">K</kbd>
           <span id="gem-count-badge" class="badge gem-badge">3</span>
         </button>
         <button id="btn-passives" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.passives}
           <span>Passives</span>
-          <kbd>P</kbd>
+          <kbd data-shortcut-kbd="togglePassiveTree">P</kbd>
           <span id="passive-points-badge" class="badge hidden">1</span>
         </button>
         <button id="btn-minimap" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.map}
           <span>Map</span>
-          <kbd>Tab</kbd>
+          <kbd data-shortcut-kbd="toggleMinimap">O</kbd>
         </button>
         <button id="btn-help" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.help}
           <span>Controls</span>
-          <kbd>H</kbd>
+          <kbd data-shortcut-kbd="toggleHelp">H</kbd>
         </button>
         <button id="btn-mute" class="hud-nav-btn" type="button" aria-label="Toggle Audio" aria-pressed="false" title="Toggle Audio (M)">
           <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
           <span id="mute-label">Audio</span>
-          <kbd>M</kbd>
+          <kbd data-shortcut-kbd="toggleMute">M</kbd>
         </button>
       </div>
 
@@ -193,13 +212,13 @@ export class HudView {
                   <span id="life-flask-fill" class="flask-level-fill life-level"></span>
                   <span class="flask-icon">${FLASK_SVG_ICONS.life}</span>
                   <span id="life-flask-charges" class="flask-charges">3/3</span>
-                  <span class="slot-key">F</span>
+                  <span id="life-flask-key" class="slot-key">F</span>
                 </button>
                 <button id="btn-mana-flask" class="flask-btn mana-flask" type="button" title="Mana Flask (G)">
                   <span id="mana-flask-fill" class="flask-level-fill mana-level"></span>
                   <span class="flask-icon">${FLASK_SVG_ICONS.mana}</span>
                   <span id="mana-flask-charges" class="flask-charges">3/3</span>
-                  <span class="slot-key">G</span>
+                  <span id="mana-flask-key" class="slot-key">G</span>
                 </button>
               </div>
 
@@ -245,27 +264,30 @@ export class HudView {
       </div>
 
       <div id="help-modal" class="modal-backdrop hidden">
-        <div class="help-modal">
+        <div class="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
           <div class="panel-header">
-            <h3>Controls &amp; Dungeon Guide</h3>
-            <button id="btn-close-help" class="close-btn" type="button">✕</button>
+            <h3 id="help-modal-title">Controls &amp; Shortcut Settings</h3>
+            <button id="btn-close-help" class="close-btn" type="button" aria-label="Close Controls">✕</button>
           </div>
-          <div class="controls-grid">
-            <div class="ctrl-row"><kbd>WASD / Arrows</kbd><span>Move Exile smoothly (isometric aligned)</span></div>
-            <div class="ctrl-row"><kbd>LMB / Hold</kbd><span>Move, loot, interact, or Cleave enemy</span></div>
-            <div class="ctrl-row"><kbd>Q / 1</kbd><span>Cleave — Melee arc, shatters barrels &amp; urns</span></div>
-            <div class="ctrl-row"><kbd>RMB / 2</kbd><span>Fireball — Explosive projectile (link LMP/Chain)</span></div>
-            <div class="ctrl-row"><kbd>E / 3</kbd><span>Frost Nova — Chilling AoE ring / Interact</span></div>
-            <div class="ctrl-row"><kbd>Space / R / 4</kbd><span>Flame Dash — Blink + invulnerability frames</span></div>
-            <div class="ctrl-row"><kbd>F / G</kbd><span>Drink Life / Mana Flask (refills on kills)</span></div>
-            <div class="ctrl-row"><kbd>Z</kbd><span>Quick-loot nearest ground item or Support Gem</span></div>
-            <div class="ctrl-row"><kbd>Tab</kbd><span>Toggle translucent Overlay Minimap</span></div>
-            <div class="ctrl-row"><kbd>K</kbd><span>Skill &amp; Support Gems Linking Panel</span></div>
-            <div class="ctrl-row"><kbd>I</kbd><span>Inventory &amp; Equipment (hover to compare)</span></div>
-            <div class="ctrl-row"><kbd>P / T</kbd><span>Passive Skill Tree (Pan &amp; Zoom)</span></div>
-            <div class="ctrl-row"><kbd>M</kbd><span>Toggle Audio Mute</span></div>
-            <div class="ctrl-row"><kbd>Esc</kbd><span>Close active panel or overlay</span></div>
+          <div class="shortcut-settings">
+            <div class="shortcut-toggles">
+              <label class="shortcut-toggle-label">
+                <input id="toggle-single-key-shortcuts" type="checkbox" checked />
+                <span>Enable single-character shortcuts</span>
+              </label>
+              <label class="shortcut-toggle-label">
+                <input id="toggle-require-modifier" type="checkbox" />
+                <span>Require Alt modifier for character shortcuts</span>
+              </label>
+            </div>
+            <div class="shortcut-actions-bar">
+              <div id="shortcut-status" class="shortcut-status" role="status" aria-live="polite">
+                Click Remap on any action to assign a custom key or modifier combo.
+              </div>
+              <button id="btn-reset-shortcuts" class="shortcut-reset-btn" type="button">Reset to Defaults</button>
+            </div>
           </div>
+          <div id="controls-grid" class="controls-grid"></div>
         </div>
       </div>
     `;
@@ -300,12 +322,25 @@ export class HudView {
     this.manaFlaskFillEl = root.querySelector('#mana-flask-fill')!;
     this.lifeFlaskChargesEl = root.querySelector('#life-flask-charges')!;
     this.manaFlaskChargesEl = root.querySelector('#mana-flask-charges')!;
+    this.lifeFlaskKeyEl = root.querySelector('#life-flask-key')!;
+    this.manaFlaskKeyEl = root.querySelector('#mana-flask-key')!;
     this.muteBtnEl = root.querySelector('#btn-mute')!;
     this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
     this.muteLabelEl = root.querySelector('#mute-label')!;
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
+    this.controlsGridEl = root.querySelector('#controls-grid')!;
+    this.singleKeyToggleEl = root.querySelector('#toggle-single-key-shortcuts')!;
+    this.requireModToggleEl = root.querySelector('#toggle-require-modifier')!;
+    this.shortcutStatusEl = root.querySelector('#shortcut-status')!;
+
+    for (const kbd of Array.from(root.querySelectorAll<HTMLElement>('[data-shortcut-kbd]'))) {
+      const actionId = kbd.dataset.shortcutKbd as ShortcutActionId | undefined;
+      if (actionId) {
+        this.navKbdEls[actionId] = kbd;
+      }
+    }
 
     const skillBar = root.querySelector('#skill-bar')!;
     for (const skillId of SKILL_ORDER) {
@@ -317,26 +352,78 @@ export class HudView {
         <span class="skill-icon">${SKILL_SVG_ICONS[skillId]}</span>
         <span class="skill-mana">${def.manaCost > 0 ? def.manaCost : ''}</span>
         <span class="skill-link-pips"></span>
-        <span class="slot-key">${def.hotkey.split(' ')[0]}</span>
+        <span class="slot-key">${this.keybindings.getSkillSlotHint(skillId)}</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
       `;
       btn.addEventListener('click', () => this.callbacks.onCastSkill(skillId));
       btn.addEventListener('mousemove', (e) => {
         const eff = this.latestState ? getEffectiveSkill(this.latestState, skillId) : undefined;
-        this.tooltip.showSkill(def, e.clientX, e.clientY, eff);
+        this.tooltip.showSkill(
+          def,
+          e.clientX,
+          e.clientY,
+          eff,
+          this.keybindings.getSkillTooltipHotkey(skillId)
+        );
       });
       btn.addEventListener('mouseleave', () => this.tooltip.hide());
       skillBar.appendChild(btn);
 
       this.skillEls[skillId] = {
         btn,
+        keyEl: btn.querySelector('.slot-key')!,
         manaEl: btn.querySelector('.skill-mana')!,
         pipsEl: btn.querySelector('.skill-link-pips')!,
         cdOverlay: btn.querySelector('.skill-cd-overlay')!,
         cdText: btn.querySelector('.skill-cd-text')!,
       };
     }
+
+    this.singleKeyToggleEl.addEventListener('change', () => {
+      this.cancelRemapCapture();
+      this.keybindings.setSingleKeyShortcutsEnabled(this.singleKeyToggleEl.checked);
+      this.setShortcutStatus(
+        this.singleKeyToggleEl.checked
+          ? 'Single-character shortcuts enabled.'
+          : 'Single-character shortcuts turned off. Tab, Enter, Space, Escape, and modifier combos remain active.',
+        false
+      );
+    });
+
+    this.requireModToggleEl.addEventListener('change', () => {
+      this.cancelRemapCapture();
+      this.keybindings.setRequireModifier(this.requireModToggleEl.checked);
+      this.setShortcutStatus(
+        this.requireModToggleEl.checked
+          ? 'Alt modifier is now required for character shortcuts.'
+          : 'Alt modifier requirement turned off.',
+        false
+      );
+    });
+
+    root.querySelector('#btn-reset-shortcuts')!.addEventListener('click', () => {
+      this.cancelRemapCapture();
+      this.keybindings.resetDefaults();
+      this.setShortcutStatus('Shortcuts restored to defaults.', false);
+    });
+
+    this.controlsGridEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const remapBtn = target?.closest<HTMLButtonElement>('[data-remap-action]');
+      if (!remapBtn) return;
+      const actionId = remapBtn.dataset.remapAction as ShortcutActionId | undefined;
+      if (!actionId) return;
+      if (this.capturingActionId === actionId) {
+        this.cancelRemapCapture();
+        this.setShortcutStatus('Remapping canceled.', false);
+        return;
+      }
+      this.startRemapCapture(actionId);
+    });
+
+    this.syncShortcutUI();
+    this.keybindings.subscribe(() => this.syncShortcutUI());
 
     root.querySelector('#btn-life-flask')!.addEventListener('click', () =>
       this.callbacks.onUseFlask('life')
@@ -373,11 +460,161 @@ export class HudView {
 
   public setHelpOpen(open: boolean): void {
     this.helpOpen = open;
+    if (!open) {
+      this.cancelRemapCapture();
+    }
     this.helpModalEl.classList.toggle('hidden', !open);
+    if (!open && document.activeElement instanceof HTMLElement && this.helpModalEl.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
   }
 
   public isHelpOpen(): boolean {
     return this.helpOpen;
+  }
+
+  private setShortcutStatus(message: string, isError: boolean): void {
+    this.shortcutStatusEl.textContent = message;
+    this.shortcutStatusEl.classList.toggle('is-error', isError);
+  }
+
+  private startRemapCapture(actionId: ShortcutActionId): void {
+    this.cancelRemapCapture();
+    this.capturingActionId = actionId;
+    this.callbacks.onRemapCaptureChange?.(true);
+    const def = ACTION_DEFINITIONS.find((d) => d.id === actionId);
+    this.setShortcutStatus(
+      `Press a key or modifier combo (e.g. Alt+O, Ctrl+1) for ${def?.label ?? actionId}. Press Escape to cancel.`,
+      false
+    );
+    this.renderControlsGrid();
+    window.addEventListener('keydown', this.handleRemapKeyDown, true);
+  }
+
+  private cancelRemapCapture(): void {
+    if (this.capturingActionId === null) return;
+    this.capturingActionId = null;
+    window.removeEventListener('keydown', this.handleRemapKeyDown, true);
+    this.callbacks.onRemapCaptureChange?.(false);
+    this.renderControlsGrid();
+  }
+
+  private handleRemapKeyDown = (e: KeyboardEvent): void => {
+    const actionId = this.capturingActionId;
+    if (!actionId) return;
+
+    if (isModifierOnlyCode(e.code)) {
+      return;
+    }
+
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cancelRemapCapture();
+      this.setShortcutStatus('Remapping canceled.', false);
+      return;
+    }
+
+    if (isReservedBindingCode(e.code)) {
+      // Do not call preventDefault() on Tab so keyboard focus is never trapped
+      this.cancelRemapCapture();
+      this.setShortcutStatus(
+        'Tab, Shift+Tab, and Escape are reserved for navigation and cannot be bound.',
+        true
+      );
+      return;
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const result = this.keybindings.remapAction(actionId, {
+      code: e.code,
+      ctrl: e.ctrlKey,
+      alt: e.altKey,
+      shift: e.shiftKey,
+      meta: e.metaKey,
+    });
+    const def = ACTION_DEFINITIONS.find((d) => d.id === actionId);
+    this.cancelRemapCapture();
+    if (result.ok) {
+      this.setShortcutStatus(`Bound ${def?.label ?? actionId} to ${result.formatted}.`, false);
+    } else {
+      this.setShortcutStatus(result.error, true);
+    }
+  };
+
+  private syncShortcutUI(): void {
+    const navActions: ShortcutActionId[] = [
+      'toggleInventory',
+      'toggleGems',
+      'togglePassiveTree',
+      'toggleMinimap',
+      'toggleHelp',
+      'toggleMute',
+    ];
+    for (const actionId of navActions) {
+      const kbd = this.navKbdEls[actionId];
+      if (kbd) {
+        kbd.textContent = this.keybindings.getPrimaryHint(actionId);
+      }
+    }
+
+    const muteHint = this.keybindings.getPrimaryHint('toggleMute');
+    this.muteBtnEl.title = `Toggle Audio (${muteHint})`;
+
+    const lifeFlaskHint = this.keybindings.getPrimaryHint('useLifeFlask');
+    const manaFlaskHint = this.keybindings.getPrimaryHint('useManaFlask');
+    this.lifeFlaskKeyEl.textContent = lifeFlaskHint;
+    this.manaFlaskKeyEl.textContent = manaFlaskHint;
+    this.lifeFlaskBtnEl.title = `Life Flask (${lifeFlaskHint})`;
+    this.manaFlaskBtnEl.title = `Mana Flask (${manaFlaskHint})`;
+
+    for (const skillId of SKILL_ORDER) {
+      const ui = this.skillEls[skillId];
+      if (ui) {
+        ui.keyEl.textContent = this.keybindings.getSkillSlotHint(skillId);
+      }
+    }
+
+    this.singleKeyToggleEl.checked = this.keybindings.isSingleKeyShortcutsEnabled();
+    this.requireModToggleEl.checked = this.keybindings.isRequireModifierEnabled();
+    this.requireModToggleEl.disabled = !this.keybindings.isSingleKeyShortcutsEnabled();
+
+    this.renderControlsGrid();
+  }
+
+  private renderControlsGrid(): void {
+    const moveHint =
+      this.keybindings.isSingleKeyShortcutsEnabled() &&
+      !this.keybindings.isRequireModifierEnabled()
+        ? 'WASD / Arrows'
+        : 'Arrows';
+
+    const staticRows = `
+      <div class="ctrl-row"><kbd>${moveHint}</kbd><span class="ctrl-desc">Move Exile smoothly (isometric aligned)</span></div>
+      <div class="ctrl-row"><kbd>LMB / Hold</kbd><span class="ctrl-desc">Move, loot, interact, or Cleave enemy</span></div>
+      <div class="ctrl-row"><kbd>Esc</kbd><span class="ctrl-desc">Close active panel or overlay</span></div>
+    `;
+
+    const actionRows = ACTION_DEFINITIONS.map((def) => {
+      const isCapturing = this.capturingActionId === def.id;
+      const hint = this.keybindings.getDisplayHint(def.id);
+      return `
+        <div class="ctrl-row ctrl-row-remappable">
+          <kbd>${hint}</kbd>
+          <span class="ctrl-desc"><strong>${def.label}</strong> — ${def.description}</span>
+          <button
+            type="button"
+            class="remap-btn${isCapturing ? ' is-capturing' : ''}"
+            data-remap-action="${def.id}"
+            aria-label="Remap ${def.label}"
+          >${isCapturing ? 'Press key...' : 'Remap'}</button>
+        </div>
+      `;
+    }).join('');
+
+    this.controlsGridEl.innerHTML = staticRows + actionRows;
   }
 
   public update(state: GameState): void {

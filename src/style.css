@@ -1308,8 +1308,10 @@ body,
 }
 
 .help-modal {
-  width: 600px;
-  max-width: 92vw;
+  width: 760px;
+  max-width: 94vw;
+  max-height: 86vh;
+  overflow-y: auto;
   background: linear-gradient(180deg, rgba(22, 17, 32, 0.98), rgba(10, 8, 16, 0.98));
   border: 1.5px solid #7c613d;
   border-radius: 8px;
@@ -1319,11 +1321,93 @@ body,
     0 16px 48px rgba(0, 0, 0, 0.94);
 }
 
+.shortcut-settings {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(14, 11, 22, 0.85);
+  border: 1px solid rgba(124, 97, 61, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcut-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+
+.shortcut-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.shortcut-toggle-label input[type='checkbox'] {
+  accent-color: #d9a944;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.shortcut-toggle-label input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.shortcut-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.shortcut-status {
+  font-size: 11.5px;
+  color: #c9b998;
+  flex: 1;
+  min-width: 220px;
+}
+
+.shortcut-status.is-error {
+  color: #ff8a8a;
+}
+
+.shortcut-reset-btn,
+.remap-btn {
+  background: linear-gradient(180deg, #2d233a, #191324);
+  color: var(--gold-bright);
+  border: 1px solid #755e3d;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.shortcut-reset-btn:hover,
+.remap-btn:hover {
+  background: linear-gradient(180deg, #3c2f4d, #231b32);
+  border-color: #c9a45c;
+}
+
+.remap-btn.is-capturing {
+  background: linear-gradient(180deg, #6e3c14, #42220a);
+  border-color: #f0b85b;
+  color: #fff3d6;
+}
+
 .controls-grid {
   margin-top: 12px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px 14px;
+  gap: 8px 12px;
 }
 
 .ctrl-row {
@@ -1334,13 +1418,19 @@ body,
   border-radius: 5px;
   background: rgba(14, 11, 20, 0.72);
   border: 1px solid rgba(90, 74, 52, 0.4);
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-main);
+}
+
+.ctrl-desc {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
 }
 
 .ctrl-row kbd {
   flex-shrink: 0;
-  min-width: 82px;
+  min-width: 78px;
   text-align: center;
   padding: 2px 6px;
   border-radius: 4px;

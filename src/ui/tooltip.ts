@@ -143,11 +143,13 @@ export class TooltipController {
     skill: SkillDefinition,
     clientX: number,
     clientY: number,
-    eff?: EffectiveSkillStats
+    eff?: EffectiveSkillStats,
+    hotkeyLabel?: string
   ): void {
     const mana = eff ? eff.manaCost : skill.manaCost;
     const cd = eff ? eff.cooldown : skill.cooldown;
     const dmgPct = Math.round((eff ? eff.damageMultiplier : skill.damageMultiplier) * 100);
+    const resolvedHotkey = hotkeyLabel ?? skill.hotkey;
     const linkedHtml =
       eff && eff.linkedGemKinds.length > 0
         ? `<div class="tt-divider"></div><div class="tt-section-label">Linked Supports</div>${eff.linkedGemKinds
@@ -158,7 +160,7 @@ export class TooltipController {
     this.el.className = 'arpg-tooltip tooltip-magic';
     this.el.innerHTML = `
       <div class="tt-header rarity-magic">
-        <div class="tt-title">${escapeHtml(skill.name)} <span class="tt-key">[${escapeHtml(skill.hotkey)}]</span></div>
+        <div class="tt-title">${escapeHtml(skill.name)} <span class="tt-key">[${escapeHtml(resolvedHotkey)}]</span></div>
         <div class="tt-subtitle">${skill.damageType === 'attack' ? 'Attack Skill' : 'Spell Skill'} · Mana: ${mana} · CD: ${cd}s</div>
       </div>
       <div class="tt-body">

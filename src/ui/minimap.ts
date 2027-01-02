@@ -1,35 +1,49 @@
 import { getFogStateAtWorld } from '../game/dungeon';
 import type { GameState } from '../game/types';
+import type { KeybindingStore } from '../input/keyboardRouter';
 
 /**
  * Path of Exile-style dual-mode Minimap:
  * - Compact corner minimap (default, top-right under nav buttons)
- * - Expanded translucent centered overlay map toggled via `Tab`
+ * - Expanded translucent centered overlay map toggled via configurable shortcut (O by default)
  */
 export class MinimapView {
   private container: HTMLDivElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private headerEl: HTMLDivElement;
+  private hintEl: HTMLElement;
   private overlayMode = false;
 
-  constructor(root: HTMLElement) {
+  constructor(
+    root: HTMLElement,
+    private keybindings: KeybindingStore
+  ) {
     this.container = document.createElement('div');
     this.container.className = 'minimap-container mode-corner';
     this.container.innerHTML = `
       <div class="minimap-header">
         <span id="minimap-title">THE ASHEN CRYPT · FL 1</span>
-        <span class="minimap-hint">TAB</span>
+        <span class="minimap-hint">O</span>
       </div>
       <canvas id="minimap-canvas"></canvas>
     `;
     root.appendChild(this.container);
 
     this.headerEl = this.container.querySelector('#minimap-title')!;
+    this.hintEl = this.container.querySelector('.minimap-hint')!;
     this.canvas = this.container.querySelector('#minimap-canvas')!;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('Could not initialize minimap 2D context');
     this.ctx = ctx;
+
+    this.syncKeyHint();
+    this.keybindings.subscribe(() => this.syncKeyHint());
+  }
+
+  private syncKeyHint(): void {
+    const hint = this.keybindings.getPrimaryHint('toggleMinimap');
+    this.hintEl.textContent = hint.toUpperCase();
   }
 
   public isOverlayMode(): boolean {
@@ -61,8 +75,12 @@ export class MinimapView {
       this.canvas.height = targetH;
     }
 
+    const collapseHint = this.keybindings.getPrimaryHint('toggleMinimap');
+    const collapseLabel =
+      collapseHint === 'Off' ? 'ESC TO COLLAPSE' : `${collapseHint.toUpperCase()} TO COLLAPSE`;
+
     this.headerEl.textContent = this.overlayMode
-      ? `ASHEN CRYPT — FLOOR ${state.floor} (TAB TO COLLAPSE)`
+      ? `ASHEN CRYPT — FLOOR ${state.floor} (${collapseLabel})`
       : `CRYPT · FLOOR ${state.floor}`;
 
     const ctx = this.ctx;
