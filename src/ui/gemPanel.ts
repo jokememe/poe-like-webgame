@@ -1,5 +1,5 @@
-import { SKILL_ORDER, SKILLS } from '../game/combat';
-import { getEffectiveSkill } from '../game/engine';
+import { computeSkillMetrics, SKILL_ORDER, SKILLS } from '../game/combat';
+import { getEffectiveSkill, previewSkillWithSocketedGem } from '../game/engine';
 import {
   findGemSocketLocation,
   isSupportGemCompatible,
@@ -92,6 +92,12 @@ export class GemPanel {
       gems: player.supportGems.map((g) => g.id),
       sel: this.selectedGemId,
       buffs: player.activeBuffs.map((b) => b.kind),
+      stats: {
+        atk: player.stats.attackDamage,
+        spl: player.stats.spellDamage,
+        cc: player.stats.critChance,
+        cm: player.stats.critMultiplier,
+      },
     });
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
@@ -113,6 +119,7 @@ export class GemPanel {
     this.skillsListEl.innerHTML = '';
     for (const skillId of SKILL_ORDER) {
       const eff = getEffectiveSkill(state, skillId);
+      const metrics = computeSkillMetrics(player.stats, eff);
       const def = SKILLS[skillId];
       const compatible = selectedGem ? isSupportGemCompatible(skillId, selectedGem.kind) : false;
 
@@ -120,10 +127,10 @@ export class GemPanel {
       card.className = `gem-skill-card ${selectedGem && compatible ? 'is-compatible' : ''}`;
 
       const statsBits: string[] = [
+        `<span class="gem-skill-dps">${Math.round(metrics.dps)} DPS</span>`,
+        `Avg ${Math.round(metrics.avgHit)}`,
         `Mana ${eff.manaCost}`,
         `CD ${eff.cooldown}s`,
-        `Dmg ${Math.round(eff.damageMultiplier * 100)}%`,
-        `AoE ${eff.radius}`,
       ];
       if (skillId === 'fireball' && eff.projectileCount > 1) {
         statsBits.push(`${eff.projectileCount} Proj`);
@@ -131,16 +138,16 @@ export class GemPanel {
       if (eff.chainCount > 0) {
         statsBits.push(`Chain +${eff.chainCount}`);
       }
-      if (eff.bonusCritChance > 0) {
-        statsBits.push(`+${Math.round(eff.bonusCritChance * 100)}% Crit`);
-      }
 
       card.innerHTML = `
         <div class="gem-skill-head">
           <div class="gem-skill-title-wrap">
             <span class="gem-skill-icon">${SKILL_SVG_ICONS[skillId]}</span>
-            <div>
-              <div class="gem-skill-name">${def.name}</div>
+            <div class="gem-skill-text">
+              <div class="gem-skill-name-row">
+                <span class="gem-skill-name">${def.name}</span>
+                ${selectedGem && compatible ? '<span class="gem-compat-badge">Compatible</span>' : ''}
+              </div>
               <div class="gem-skill-stats">${statsBits.join(' · ')}</div>
             </div>
           </div>
@@ -178,7 +185,41 @@ export class GemPanel {
         });
 
         socketBtn.addEventListener('mousemove', (e) => {
-          if (gemDef) {
+          if (selectedGem) {
+            if (linkedGem && linkedGem.id === selectedGem.id && gemDef) {
+              this.tooltip.showSupportGem(
+                gemDef,
+                e.clientX,
+                e.clientY,
+                'Already linked in this socket'
+              );
+              return;
+            }
+            const selectedDef = SUPPORT_GEMS[selectedGem.kind];
+            const preview = previewSkillWithSocketedGem(state, skillId, idx, selectedGem.id);
+            if (preview.ok && preview.before && preview.after) {
+              this.tooltip.showSkillSocketPreview(
+                {
+                  skill: def,
+                  gem: selectedDef,
+                  replacedGem: preview.replacedGem ? SUPPORT_GEMS[preview.replacedGem.kind] : null,
+                  before: preview.before,
+                  after: preview.after,
+                  stats: state.player.stats,
+                },
+                e.clientX,
+                e.clientY
+              );
+            } else {
+              this.tooltip.showSocketIncompatibility(
+                selectedDef,
+                def,
+                preview.reason ?? `${selectedDef.name} cannot support ${def.name}`,
+                e.clientX,
+                e.clientY
+              );
+            }
+          } else if (gemDef) {
             this.tooltip.showSupportGem(gemDef, e.clientX, e.clientY, 'Click to unsocket');
           }
         });

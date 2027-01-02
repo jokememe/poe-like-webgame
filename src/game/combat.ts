@@ -1,4 +1,4 @@
-import type { CharacterStats, SkillDefinition, SkillId } from './types';
+import type { CharacterStats, EffectiveSkillStats, SkillDefinition, SkillId } from './types';
 
 export const SKILLS: Record<SkillId, SkillDefinition> = {
   cleave: {
@@ -78,6 +78,45 @@ export interface SkillDamageOverrides {
   damageMultiplier?: number;
   bonusCritChance?: number;
   bonusCritMultiplier?: number;
+}
+
+export interface SkillMetrics {
+  minHit: number;
+  maxHit: number;
+  critChance: number;
+  critMultiplier: number;
+  avgHit: number;
+  dps: number;
+  projectileCount: number;
+}
+
+/**
+ * Pure unmitigated skill damage and DPS preview matching calculateSkillDamage
+ * (variance 0.9–1.1, crit chance capped at 95%).
+ */
+export function computeSkillMetrics(
+  stats: CharacterStats,
+  eff: EffectiveSkillStats
+): SkillMetrics {
+  const baseStat =
+    eff.skill.damageType === 'attack' ? stats.attackDamage : stats.spellDamage;
+  const nonCritAvg = baseStat * eff.damageMultiplier;
+  const minHit = Math.max(1, Math.round(nonCritAvg * 0.9));
+  const maxHit = Math.max(1, Math.round(nonCritAvg * 1.1));
+  const critChance = Math.min(0.95, Math.max(0, stats.critChance + eff.bonusCritChance));
+  const critMultiplier = stats.critMultiplier + eff.bonusCritMultiplier;
+  const avgHit = nonCritAvg * (1 + critChance * (critMultiplier - 1));
+  const dps = avgHit / Math.max(0.01, eff.cooldown);
+
+  return {
+    minHit,
+    maxHit,
+    critChance,
+    critMultiplier,
+    avgHit,
+    dps,
+    projectileCount: eff.projectileCount,
+  };
 }
 
 export function calculateSkillDamage(

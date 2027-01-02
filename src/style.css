@@ -1388,13 +1388,42 @@ body,
 .tt-compare-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .tt-compare-row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
   font-size: 11px;
   color: #c8c2d4;
+  font-variant-numeric: tabular-nums;
+}
+.tt-compare-vals {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  text-align: right;
+  white-space: nowrap;
+}
+.tt-metric-dps {
+  color: var(--gold-bright);
+  font-weight: 700;
+  font-size: 12px;
+}
+.tt-metric-val {
+  color: #ebe6f2;
+  font-weight: 600;
+}
+.tt-metric-sub {
+  color: #a9a2b8;
+  font-weight: 400;
+  font-size: 10px;
+}
+.tt-unmitigated-note {
+  font-size: 10px;
+  color: #8cc0ff;
+  margin-top: 2px;
 }
 .tt-delta-pos {
   color: #62e088;
@@ -1403,6 +1432,13 @@ body,
 .tt-delta-neg {
   color: #ff6b72;
   font-weight: 700;
+}
+.tt-delta-neutral {
+  color: #8f889e;
+  font-weight: 600;
+}
+.arpg-tooltip.tooltip-incompatible {
+  border-color: #a6464d;
 }
 
 /* === ACTIVE SHRINE BUFFS === */
@@ -1612,10 +1648,30 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+.gem-skill-text {
+  min-width: 0;
+}
+.gem-skill-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gem-compat-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(34, 102, 196, 0.45);
+  border: 1px solid rgba(114, 184, 255, 0.45);
+  color: #cfe4ff;
 }
 .gem-skill-icon {
   width: 30px;
   height: 30px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1633,6 +1689,11 @@ body,
   font-size: 10.5px;
   color: var(--text-dim);
   margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.gem-skill-dps {
+  color: #f0d798;
+  font-weight: 700;
 }
 .gem-sockets-row {
   display: flex;

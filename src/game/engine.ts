@@ -8,6 +8,7 @@ import {
   computeEffectiveSkill,
   createEmptySkillLinks,
   createStarterSupportGems,
+  previewSocketSupportGem,
   rollRandomSupportGem,
   socketSupportGem,
   SUPPORT_GEMS,
@@ -41,6 +42,7 @@ import type {
   Item,
   Particle,
   SkillId,
+  SkillLinks,
   SoundEvent,
   SupportGemItem,
   Vec2,
@@ -363,8 +365,12 @@ export function spawnBoss(
   return boss;
 }
 
-export function getEffectiveSkill(state: GameState, skillId: SkillId): EffectiveSkillStats {
-  const base = computeEffectiveSkill(skillId, state.player.skillLinks, state.player.supportGems);
+export function getEffectiveSkillForLinks(
+  state: GameState,
+  skillId: SkillId,
+  links: SkillLinks
+): EffectiveSkillStats {
+  const base = computeEffectiveSkill(skillId, links, state.player.supportGems);
   const hasFrenzy = state.player.activeBuffs.some((b) => b.kind === 'frenzy');
   const hasBrutality = state.player.activeBuffs.some((b) => b.kind === 'brutality');
 
@@ -374,6 +380,47 @@ export function getEffectiveSkill(state: GameState, skillId: SkillId): Effective
     damageMultiplier: hasBrutality
       ? Number((base.damageMultiplier * 1.32).toFixed(3))
       : base.damageMultiplier,
+  };
+}
+
+export function getEffectiveSkill(state: GameState, skillId: SkillId): EffectiveSkillStats {
+  return getEffectiveSkillForLinks(state, skillId, state.player.skillLinks);
+}
+
+export interface SkillSocketPreview {
+  ok: boolean;
+  reason?: string;
+  before?: EffectiveSkillStats;
+  after?: EffectiveSkillStats;
+  replacedGem?: SupportGemItem | null;
+}
+
+export function previewSkillWithSocketedGem(
+  state: GameState,
+  skillId: SkillId,
+  socketIndex: number,
+  gemId: string
+): SkillSocketPreview {
+  const sim = previewSocketSupportGem(
+    state.player.skillLinks,
+    state.player.supportGems,
+    skillId,
+    socketIndex,
+    gemId
+  );
+  if (!sim.ok || !sim.links) {
+    return { ok: false, reason: sim.reason };
+  }
+  const before = getEffectiveSkill(state, skillId);
+  const after = getEffectiveSkillForLinks(state, skillId, sim.links);
+  const replacedGem = sim.replacedGemId
+    ? state.player.supportGems.find((g) => g.id === sim.replacedGemId) ?? null
+    : null;
+  return {
+    ok: true,
+    before,
+    after,
+    replacedGem,
   };
 }
 

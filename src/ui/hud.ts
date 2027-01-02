@@ -324,7 +324,13 @@ export class HudView {
       btn.addEventListener('click', () => this.callbacks.onCastSkill(skillId));
       btn.addEventListener('mousemove', (e) => {
         const eff = this.latestState ? getEffectiveSkill(this.latestState, skillId) : undefined;
-        this.tooltip.showSkill(def, e.clientX, e.clientY, eff);
+        this.tooltip.showSkill(
+          def,
+          e.clientX,
+          e.clientY,
+          eff,
+          this.latestState?.player.stats
+        );
       });
       btn.addEventListener('mouseleave', () => this.tooltip.hide());
       skillBar.appendChild(btn);

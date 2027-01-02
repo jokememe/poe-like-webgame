@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SKILLS } from '../src/game/combat';
+import { SKILLS, computeSkillMetrics } from '../src/game/combat';
 import {
   castSkill,
   createInitialGameState,
+  previewSkillWithSocketedGem,
   socketGemInSkill,
   unsocketGemFromSkill,
 } from '../src/game/engine';
@@ -80,5 +81,66 @@ describe('PoE-Style Skill & Support Gem Linking System', () => {
     state.player.mana = state.player.stats.maxMana;
     expect(castSkill(state, 'fireball', { x: state.player.x + 220, y: state.player.y })).toBe(true);
     expect(state.projectiles.length).toBe(1);
+  });
+
+  it('previews empty socket insertion, filled socket replacement, shrine buffs, and incompatibility without mutating state', () => {
+    const state = createInitialGameState(54321);
+    const lmpGem = state.player.supportGems.find((g) => g.kind === 'lmp')!;
+    const critGem = state.player.supportGems.find((g) => g.kind === 'incCrit')!;
+    const brutGem = createSupportGem('brutality');
+    const echoGem = createSupportGem('spellEcho');
+    state.player.supportGems.push(brutGem, echoGem);
+
+    // Socket LMP into Fireball socket 0
+    expect(socketGemInSkill(state, 'fireball', 0, lmpGem.id).ok).toBe(true);
+
+    // Activate Frenzy & Brutality shrine buffs to verify preview reflects active buffs
+    state.player.activeBuffs.push(
+      { id: 'buff_frenzy', kind: 'frenzy', name: 'Frenzy', remaining: 10, duration: 10 },
+      { id: 'buff_brutality', kind: 'brutality', name: 'Brutality', remaining: 10, duration: 10 }
+    );
+
+    const linksSnapshot = JSON.stringify(state.player.skillLinks);
+    const gemsSnapshot = JSON.stringify(state.player.supportGems);
+
+    // 1. Empty socket insertion preview (Brutality into Fireball socket 1)
+    const addPreview = previewSkillWithSocketedGem(state, 'fireball', 1, brutGem.id);
+    expect(addPreview.ok).toBe(true);
+    expect(addPreview.replacedGem).toBeNull();
+    expect(addPreview.before).toBeDefined();
+    expect(addPreview.after).toBeDefined();
+
+    const beforeMetrics = computeSkillMetrics(state.player.stats, addPreview.before!);
+    const afterMetrics = computeSkillMetrics(state.player.stats, addPreview.after!);
+    expect(afterMetrics.dps).toBeGreaterThan(beforeMetrics.dps);
+    expect(addPreview.after!.manaCost).toBeGreaterThan(addPreview.before!.manaCost);
+    expect(addPreview.after!.radius).toBeLessThan(addPreview.before!.radius);
+    // Verify Frenzy shrine cooldown reduction is reflected in both before & after
+    expect(addPreview.before!.cooldown).toBeCloseTo(Number((SKILLS.fireball.cooldown * 0.78).toFixed(2)), 2);
+
+    // 2. Filled socket replacement preview (Replace LMP in Fireball socket 0 with Crit)
+    const replacePreview = previewSkillWithSocketedGem(state, 'fireball', 0, critGem.id);
+    expect(replacePreview.ok).toBe(true);
+    expect(replacePreview.replacedGem?.id).toBe(lmpGem.id);
+    expect(replacePreview.before!.projectileCount).toBe(3);
+    expect(replacePreview.after!.projectileCount).toBe(1);
+    expect(replacePreview.after!.bonusCritChance).toBeCloseTo(0.15, 4);
+
+    // 3. Incompatible socket preview (LMP onto Cleave)
+    const incompatPreview = previewSkillWithSocketedGem(state, 'cleave', 0, lmpGem.id);
+    expect(incompatPreview.ok).toBe(false);
+    expect(incompatPreview.reason).toContain('cannot support');
+
+    // 4. Duplicate gem kind preview (another LMP onto Fireball socket 1)
+    const lmpGem2 = createSupportGem('lmp');
+    state.player.supportGems.push(lmpGem2);
+    const dupPreview = previewSkillWithSocketedGem(state, 'fireball', 1, lmpGem2.id);
+    expect(dupPreview.ok).toBe(false);
+    expect(dupPreview.reason).toContain('already linked');
+    state.player.supportGems.pop();
+
+    // 5. Verify state was never mutated by previews
+    expect(JSON.stringify(state.player.skillLinks)).toBe(linksSnapshot);
+    expect(JSON.stringify(state.player.supportGems)).toBe(gemsSnapshot);
   });
 });

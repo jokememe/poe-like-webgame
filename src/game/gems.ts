@@ -195,6 +195,39 @@ export function unsocketSupportGem(
   return true;
 }
 
+export interface SocketPreviewResult {
+  ok: boolean;
+  reason?: string;
+  links?: SkillLinks;
+  replacedGemId?: string | null;
+}
+
+export function previewSocketSupportGem(
+  links: SkillLinks,
+  ownedGems: SupportGemItem[],
+  skillId: SkillId,
+  socketIndex: number,
+  gemId: string
+): SocketPreviewResult {
+  const clonedLinks: SkillLinks = {
+    cleave: [...links.cleave],
+    fireball: [...links.fireball],
+    frostNova: [...links.frostNova],
+    flameDash: [...links.flameDash],
+  };
+  const replacedGemId =
+    socketIndex >= 0 && socketIndex < SOCKETS_PER_SKILL ? clonedLinks[skillId][socketIndex] : null;
+  const res = socketSupportGem(clonedLinks, ownedGems, skillId, socketIndex, gemId);
+  if (!res.ok) {
+    return { ok: false, reason: res.reason };
+  }
+  return {
+    ok: true,
+    links: clonedLinks,
+    replacedGemId: replacedGemId && replacedGemId !== gemId ? replacedGemId : null,
+  };
+}
+
 export function computeEffectiveSkill(
   skillId: SkillId,
   links: SkillLinks,
