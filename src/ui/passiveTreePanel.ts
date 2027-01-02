@@ -28,6 +28,7 @@ export class PassiveTreePanel {
   private dragStartY = 0;
   private dragMoved = false;
   private hoveredNodeId: string | null = null;
+  private focusedNodeId: string | null = null;
   private latestState: GameState | null = null;
 
   constructor(
@@ -52,7 +53,7 @@ export class PassiveTreePanel {
         </div>
       </div>
       <div class="passive-canvas-wrap">
-        <canvas id="passive-canvas"></canvas>
+        <canvas id="passive-canvas" tabindex="0" aria-label="Passive Skill Tree — Use Arrow keys to navigate nodes, Enter to allocate, Delete to refund"></canvas>
       </div>
       <div class="passive-legend">
         <span><i class="dot dot-might"></i> Might &amp; Vitality</span>
@@ -91,6 +92,18 @@ export class PassiveTreePanel {
 
   public isOpen(): boolean {
     return this.open;
+  }
+
+  public getFocusedNodeId(): string | null {
+    return this.focusedNodeId;
+  }
+
+  public focusNode(nodeId: string): void {
+    const exists = PASSIVE_TREE_NODES.some((n) => n.id === nodeId);
+    if (!exists) return;
+    this.focusedNodeId = nodeId;
+    this.showFocusedNodeTooltip();
+    this.draw();
   }
 
   public setOpen(open: boolean, state?: GameState): void {
@@ -144,26 +157,77 @@ export class PassiveTreePanel {
         this.draw();
         return;
       }
+      if (this.tooltip.isPointerInside()) return;
+
       const node = this.hitTestNode(e.clientX, e.clientY);
+      const prevHovered = this.hoveredNodeId;
       this.hoveredNodeId = node?.id ?? null;
       if (node && this.latestState) {
-        const alloc = this.latestState.player.allocatedPassives;
-        const pts = this.latestState.player.passivePoints;
-        let status = 'Connect an adjacent node first';
-        if (alloc.includes(node.id)) {
-          status = canRefundNode(node.id, alloc)
-            ? 'Allocated · Right-click to refund'
-            : 'Allocated (Origin / Required Path)';
-        } else if (canAllocateNode(node.id, alloc, pts)) {
-          status = 'Available · Left-click to allocate (1 Point)';
-        } else if (pts <= 0) {
-          status = 'No unspent Passive Points';
-        }
-        this.tooltip.showPassiveNode(node, status, e.clientX, e.clientY);
-      } else {
-        this.tooltip.hide();
+        this.tooltip.showPassiveNode(
+          node,
+          this.getNodeStatusLabel(node),
+          e.clientX,
+          e.clientY,
+          this.canvas
+        );
+      } else if (prevHovered !== null && document.activeElement !== this.canvas) {
+        this.tooltip.scheduleHide();
       }
       this.draw();
+    });
+
+    this.canvas.addEventListener('focus', () => {
+      if (!this.open) return;
+      if (!this.focusedNodeId) {
+        this.focusedNodeId = PASSIVE_TREE_NODES[0]?.id ?? null;
+      }
+      this.showFocusedNodeTooltip();
+      this.draw();
+    });
+
+    this.canvas.addEventListener('blur', () => {
+      this.tooltip.hideIfNotHovered();
+      this.draw();
+    });
+
+    this.canvas.addEventListener('keydown', (e) => {
+      if (!this.open) return;
+      if (!this.focusedNodeId) {
+        this.focusedNodeId = PASSIVE_TREE_NODES[0]?.id ?? null;
+      }
+      const current = PASSIVE_TREE_NODES.find((n) => n.id === this.focusedNodeId);
+      if (!current) return;
+
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const dirX = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        const dirY = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+        const next = this.findNodeInDirection(current, dirX, dirY);
+        if (next) {
+          this.focusedNodeId = next.id;
+          this.showFocusedNodeTooltip();
+          this.draw();
+        }
+        return;
+      }
+
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onAllocate(current.id);
+        this.showFocusedNodeTooltip();
+        this.draw();
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.callbacks.onRefund(current.id);
+        this.showFocusedNodeTooltip();
+        this.draw();
+      }
     });
 
     window.addEventListener('mouseup', (e) => {
@@ -207,6 +271,73 @@ export class PassiveTreePanel {
         this.draw();
       }
     });
+  }
+
+  private getNodeStatusLabel(node: PassiveNode): string {
+    if (!this.latestState) return '';
+    const alloc = this.latestState.player.allocatedPassives;
+    const pts = this.latestState.player.passivePoints;
+    if (alloc.includes(node.id)) {
+      return canRefundNode(node.id, alloc)
+        ? 'Allocated · Right-click / Del to refund'
+        : 'Allocated (Origin / Required Path)';
+    }
+    if (canAllocateNode(node.id, alloc, pts)) {
+      return 'Available · Left-click / Enter to allocate (1 Point)';
+    }
+    if (pts <= 0) {
+      return 'No unspent Passive Points';
+    }
+    return 'Connect an adjacent node first';
+  }
+
+  private getNodeScreenPos(node: PassiveNode): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const cx = rect.width / 2 + this.panX;
+    const cy = rect.height / 2 + this.panY;
+    return {
+      x: rect.left + cx + node.x * this.zoom,
+      y: rect.top + cy + node.y * this.zoom,
+    };
+  }
+
+  private showFocusedNodeTooltip(): void {
+    if (!this.open || !this.focusedNodeId || !this.latestState) return;
+    const node = PASSIVE_TREE_NODES.find((n) => n.id === this.focusedNodeId);
+    if (!node) return;
+    const pos = this.getNodeScreenPos(node);
+    this.tooltip.showPassiveNode(
+      node,
+      this.getNodeStatusLabel(node),
+      pos.x,
+      pos.y,
+      this.canvas
+    );
+  }
+
+  private findNodeInDirection(
+    current: PassiveNode,
+    dirX: number,
+    dirY: number
+  ): PassiveNode | null {
+    let best: PassiveNode | null = null;
+    let bestScore = Infinity;
+
+    for (const candidate of PASSIVE_TREE_NODES) {
+      if (candidate.id === current.id) continue;
+      const dx = candidate.x - current.x;
+      const dy = candidate.y - current.y;
+      const proj = dx * dirX + dy * dirY;
+      if (proj <= 10) continue;
+      const perp = Math.abs(dx * -dirY + dy * dirX);
+      const isNeighbor = current.neighbors.includes(candidate.id);
+      const score = proj + perp * 1.6 - (isNeighbor ? 40 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+    return best;
   }
 
   private nodeRadius(node: PassiveNode): number {
@@ -363,6 +494,11 @@ export class PassiveTreePanel {
       const isAlloc = allocated.has(node.id);
       const isAvail = canAllocateNode(node.id, state.player.allocatedPassives, pts);
       const isHovered = this.hoveredNodeId === node.id;
+      const isFocused =
+        this.focusedNodeId === node.id &&
+        typeof document !== 'undefined' &&
+        document.activeElement === this.canvas;
+      const isHighlighted = isHovered || isFocused;
 
       const branchColor =
         node.branch === 'might'
@@ -383,7 +519,7 @@ export class PassiveTreePanel {
               : 1.9;
       const pulse = 0.88 + Math.sin(now * 2.6 + node.x * 0.02) * 0.12;
 
-      if (isAlloc || isAvail || isHovered || node.tier === 'keystone' || node.tier === 'origin') {
+      if (isAlloc || isAvail || isHighlighted || node.tier === 'keystone' || node.tier === 'origin') {
         const glow = ctx.createRadialGradient(node.x, node.y, r * 0.35, node.x, node.y, r * haloScale);
         if (isAlloc) {
           glow.addColorStop(0, `rgba(255, 212, 92, ${0.52 * pulse})`);
@@ -391,7 +527,7 @@ export class PassiveTreePanel {
         } else if (isAvail) {
           glow.addColorStop(0, `rgba(148, 206, 255, ${0.34 * pulse})`);
           glow.addColorStop(0.6, 'rgba(92, 152, 224, 0.08)');
-        } else if (isHovered) {
+        } else if (isHighlighted) {
           glow.addColorStop(0, 'rgba(255, 255, 255, 0.25)');
         } else {
           glow.addColorStop(0, 'rgba(182, 152, 96, 0.16)');
@@ -445,7 +581,7 @@ export class PassiveTreePanel {
       ctx.fill();
 
       ctx.lineWidth = node.tier === 'keystone' || node.tier === 'origin' ? 3.2 : node.tier === 'notable' ? 2.6 : 2;
-      ctx.strokeStyle = isHovered
+      ctx.strokeStyle = isHighlighted
         ? '#ffffff'
         : isAlloc
           ? '#ffe082'
@@ -454,6 +590,16 @@ export class PassiveTreePanel {
             : '#4a4559';
       ctx.stroke();
 
+      if (isFocused) {
+        ctx.save();
+        ctx.strokeStyle = '#e9c46a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r + 9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Inner jewel emblem
       ctx.fillStyle = isAlloc ? '#fff4d2' : isAvail ? 'rgba(200, 212, 238, 0.55)' : 'rgba(116, 108, 138, 0.35)';
       ctx.beginPath();
@@ -461,7 +607,7 @@ export class PassiveTreePanel {
       ctx.fill();
 
       // Label below notable/keystone/origin nodes
-      if (node.tier !== 'small' || isHovered) {
+      if (node.tier !== 'small' || isHighlighted) {
         ctx.font =
           node.tier === 'keystone' || node.tier === 'origin'
             ? '700 12px Georgia, "Segoe UI", serif'
@@ -470,7 +616,7 @@ export class PassiveTreePanel {
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(6, 5, 10, 0.88)';
         ctx.strokeText(node.name, node.x, node.y + r + 16);
-        ctx.fillStyle = isAlloc ? '#ffe59c' : isHovered ? '#ffffff' : '#c0b8d0';
+        ctx.fillStyle = isAlloc ? '#ffe59c' : isHighlighted ? '#ffffff' : '#c0b8d0';
         ctx.fillText(node.name, node.x, node.y + r + 16);
       }
     }

@@ -219,6 +219,26 @@ window.addEventListener('resize', () => renderer.resize());
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+  const anyPanelOpen =
+    inventoryPanel.isOpen() ||
+    gemPanel.isOpen() ||
+    passiveTreePanel.isOpen() ||
+    hud.isHelpOpen();
+  const targetEl = e.target as HTMLElement | null;
+  const isInteractiveTarget =
+    targetEl instanceof HTMLButtonElement ||
+    targetEl instanceof HTMLAnchorElement ||
+    targetEl instanceof HTMLInputElement ||
+    Boolean(targetEl && targetEl.hasAttribute('tabindex'));
+
+  if (code === 'Tab' && (anyPanelOpen || isInteractiveTarget)) {
+    return;
+  }
+
+  if (code === 'Space' && isInteractiveTarget) {
+    return;
+  }
+
   if (
     ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)
   ) {
@@ -288,6 +308,10 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (code === 'Escape') {
+    if (tooltip.isVisible()) {
+      tooltip.hide();
+      return;
+    }
     if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
     else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
     else if (gemPanel.isOpen()) gemPanel.setOpen(false);
@@ -463,8 +487,14 @@ function updateHoverTargets(): void {
     return;
   }
 
-  if (!inventoryPanel.isOpen() && !passiveTreePanel.isOpen() && !gemPanel.isOpen()) {
-    tooltip.hide();
+  if (
+    !inventoryPanel.isOpen() &&
+    !passiveTreePanel.isOpen() &&
+    !gemPanel.isOpen() &&
+    !tooltip.isPointerInside() &&
+    !tooltip.isFocusedTriggerActive()
+  ) {
+    tooltip.scheduleHide();
   }
 
   const worldPos = renderer.screenToWorld(mouseScreenX, mouseScreenY, state);
