@@ -2,6 +2,8 @@ import {
   PASSIVE_TREE_NODES,
   canAllocateNode,
   canRefundNode,
+  canResetPassiveTree,
+  findMatchingPassiveNodeIds,
 } from '../game/passiveTree';
 import type { GameState, PassiveNode } from '../game/types';
 import type { TooltipController } from './tooltip';
@@ -9,15 +11,30 @@ import type { TooltipController } from './tooltip';
 export interface PassiveTreeCallbacks {
   onAllocate: (nodeId: string) => void;
   onRefund: (nodeId: string) => void;
+  onResetAll: () => void;
   onClose: () => void;
 }
+
+const REFUND_CONFIRM_TIMEOUT_MS = 5000;
 
 export class PassiveTreePanel {
   private modalEl: HTMLDivElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private pointsEl: HTMLElement;
+  private searchInput: HTMLInputElement;
+  private searchClearBtn: HTMLButtonElement;
+  private refundAllBtn: HTMLButtonElement;
+  private refundConfirmGroup: HTMLDivElement;
+  private refundConfirmBtn: HTMLButtonElement;
+  private refundCancelBtn: HTMLButtonElement;
   private open = false;
+
+  // Search & Refund All confirmation state
+  private searchQuery = '';
+  private matchingNodeIds = new Set<string>();
+  private confirmingReset = false;
+  private confirmResetTimer: number | null = null;
 
   // Pan & Zoom state
   private panX = 0;
@@ -44,11 +61,40 @@ export class PassiveTreePanel {
           <span class="passive-sub">Drag to Pan · Scroll to Zoom · Left-click Allocate · Right-click Refund</span>
         </div>
         <div class="passive-controls">
-          <div class="passive-points-pill">Unspent Points: <strong id="pt-points">0</strong></div>
-          <button id="pt-zoom-in" class="mini-btn" type="button">+</button>
-          <button id="pt-zoom-out" class="mini-btn" type="button">−</button>
-          <button id="pt-reset" class="mini-btn" type="button">Center</button>
-          <button id="pt-close" class="close-btn" type="button">✕</button>
+          <div class="passive-search-wrap">
+            <svg class="passive-search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="5.75" stroke="currentColor" stroke-width="1.8" />
+              <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+            <input
+              id="pt-search"
+              class="passive-search-input"
+              type="text"
+              placeholder="Search nodes..."
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Search passive nodes"
+            />
+            <button
+              id="pt-search-clear"
+              class="passive-search-clear hidden"
+              type="button"
+              title="Clear search"
+              aria-label="Clear search"
+            >✕</button>
+          </div>
+          <div class="passive-points-pill"><span class="passive-points-dot" aria-hidden="true"></span>Unspent Points: <strong id="pt-points">0</strong></div>
+          <div class="passive-refund-wrap">
+            <button id="pt-refund-all" class="passive-refund-btn" type="button" disabled>Refund All</button>
+            <div id="pt-refund-confirm-group" class="passive-refund-confirm hidden">
+              <button id="pt-refund-confirm" class="passive-refund-confirm-btn" type="button">Confirm Reset?</button>
+              <button id="pt-refund-cancel" class="passive-refund-cancel-btn" type="button">Cancel</button>
+            </div>
+          </div>
+          <button id="pt-zoom-in" class="mini-btn" type="button" title="Zoom In">+</button>
+          <button id="pt-zoom-out" class="mini-btn" type="button" title="Zoom Out">−</button>
+          <button id="pt-reset" class="mini-btn" type="button" title="Center View">Center</button>
+          <button id="pt-close" class="close-btn" type="button" title="Close">✕</button>
         </div>
       </div>
       <div class="passive-canvas-wrap">
@@ -64,6 +110,12 @@ export class PassiveTreePanel {
     root.appendChild(this.modalEl);
 
     this.pointsEl = this.modalEl.querySelector('#pt-points')!;
+    this.searchInput = this.modalEl.querySelector('#pt-search')!;
+    this.searchClearBtn = this.modalEl.querySelector('#pt-search-clear')!;
+    this.refundAllBtn = this.modalEl.querySelector('#pt-refund-all')!;
+    this.refundConfirmGroup = this.modalEl.querySelector('#pt-refund-confirm-group')!;
+    this.refundConfirmBtn = this.modalEl.querySelector('#pt-refund-confirm')!;
+    this.refundCancelBtn = this.modalEl.querySelector('#pt-refund-cancel')!;
     this.canvas = this.modalEl.querySelector('#passive-canvas')!;
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Unable to init passive tree canvas');
@@ -71,6 +123,26 @@ export class PassiveTreePanel {
 
     this.modalEl.addEventListener('mousedown', (e) => e.stopPropagation());
     this.modalEl.querySelector('#pt-close')!.addEventListener('click', () => this.callbacks.onClose());
+    this.searchInput.addEventListener('input', () => {
+      this.setSearchQuery(this.searchInput.value);
+    });
+    this.searchClearBtn.addEventListener('click', () => {
+      this.clearSearch();
+      this.searchInput.focus();
+    });
+    this.refundAllBtn.addEventListener('click', () => {
+      if (!this.latestState || !canResetPassiveTree(this.latestState.player.allocatedPassives)) {
+        return;
+      }
+      this.beginResetConfirmation();
+    });
+    this.refundConfirmBtn.addEventListener('click', () => {
+      this.cancelResetConfirmation();
+      this.callbacks.onResetAll();
+    });
+    this.refundCancelBtn.addEventListener('click', () => {
+      this.cancelResetConfirmation();
+    });
     this.modalEl.querySelector('#pt-zoom-in')!.addEventListener('click', () => {
       this.zoom = Math.min(1.8, this.zoom * 1.18);
       this.draw();
@@ -93,14 +165,73 @@ export class PassiveTreePanel {
     return this.open;
   }
 
+  public hasActiveSearch(): boolean {
+    return this.searchQuery.trim().length > 0;
+  }
+
+  public clearSearch(): void {
+    this.searchInput.value = '';
+    this.setSearchQuery('');
+  }
+
+  private setSearchQuery(query: string): void {
+    this.searchQuery = query;
+    this.matchingNodeIds = findMatchingPassiveNodeIds(query);
+    this.searchClearBtn.classList.toggle('hidden', query.length === 0);
+    if (this.open) {
+      this.draw();
+    }
+  }
+
+  private beginResetConfirmation(): void {
+    this.clearResetTimer();
+    this.confirmingReset = true;
+    this.syncRefundControls();
+    this.confirmResetTimer = window.setTimeout(() => {
+      this.cancelResetConfirmation();
+    }, REFUND_CONFIRM_TIMEOUT_MS);
+  }
+
+  private cancelResetConfirmation(): void {
+    this.clearResetTimer();
+    if (!this.confirmingReset) return;
+    this.confirmingReset = false;
+    this.syncRefundControls();
+  }
+
+  private clearResetTimer(): void {
+    if (this.confirmResetTimer !== null) {
+      window.clearTimeout(this.confirmResetTimer);
+      this.confirmResetTimer = null;
+    }
+  }
+
+  private syncRefundControls(): void {
+    const canReset = this.latestState
+      ? canResetPassiveTree(this.latestState.player.allocatedPassives)
+      : false;
+    if (!canReset && this.confirmingReset) {
+      this.clearResetTimer();
+      this.confirmingReset = false;
+    }
+    this.refundAllBtn.disabled = !canReset;
+    this.refundAllBtn.classList.toggle('hidden', this.confirmingReset && canReset);
+    this.refundConfirmGroup.classList.toggle('hidden', !(this.confirmingReset && canReset));
+  }
+
   public setOpen(open: boolean, state?: GameState): void {
     this.open = open;
     this.modalEl.classList.toggle('hidden', !open);
     if (!open) {
+      this.cancelResetConfirmation();
       this.tooltip.hide();
       return;
     }
     if (state) this.latestState = state;
+    if (this.latestState) {
+      this.pointsEl.textContent = `${this.latestState.player.passivePoints}`;
+    }
+    this.syncRefundControls();
     this.resizeCanvas();
     this.draw();
   }
@@ -109,6 +240,7 @@ export class PassiveTreePanel {
     this.latestState = state;
     if (!this.open) return;
     this.pointsEl.textContent = `${state.player.passivePoints}`;
+    this.syncRefundControls();
     this.draw();
   }
 
@@ -173,6 +305,7 @@ export class PassiveTreePanel {
         if (!this.dragMoved) {
           const node = this.hitTestNode(e.clientX, e.clientY);
           if (node) {
+            this.cancelResetConfirmation();
             this.callbacks.onAllocate(node.id);
             this.draw();
           }
@@ -185,6 +318,7 @@ export class PassiveTreePanel {
       if (!this.open) return;
       const node = this.hitTestNode(e.clientX, e.clientY);
       if (node) {
+        this.cancelResetConfirmation();
         this.callbacks.onRefund(node.id);
         this.draw();
       }
@@ -266,6 +400,7 @@ export class PassiveTreePanel {
 
     const allocated = new Set(state.player.allocatedPassives);
     const pts = state.player.passivePoints;
+    const hasSearch = this.hasActiveSearch();
 
     ctx.save();
     ctx.translate(w / 2 + this.panX, h / 2 + this.panY);
@@ -308,6 +443,14 @@ export class PassiveTreePanel {
 
         const bothAlloc = allocated.has(node.id) && allocated.has(nb.id);
         const oneAlloc = allocated.has(node.id) || allocated.has(nb.id);
+        const edgeTouchesMatch =
+          hasSearch && (this.matchingNodeIds.has(node.id) || this.matchingNodeIds.has(nb.id));
+        const dimEdge = hasSearch && !edgeTouchesMatch;
+
+        ctx.save();
+        if (dimEdge) {
+          ctx.globalAlpha = 0.22;
+        }
 
         if (bothAlloc) {
           // Outer golden glow
@@ -354,6 +497,8 @@ export class PassiveTreePanel {
           ctx.lineWidth = 2;
           ctx.stroke();
         }
+
+        ctx.restore();
       }
     }
 
@@ -363,6 +508,13 @@ export class PassiveTreePanel {
       const isAlloc = allocated.has(node.id);
       const isAvail = canAllocateNode(node.id, state.player.allocatedPassives, pts);
       const isHovered = this.hoveredNodeId === node.id;
+      const isMatch = hasSearch && this.matchingNodeIds.has(node.id);
+      const isDimmed = hasSearch && !isMatch && !isHovered;
+
+      ctx.save();
+      if (isDimmed) {
+        ctx.globalAlpha = 0.25;
+      }
 
       const branchColor =
         node.branch === 'might'
@@ -383,7 +535,48 @@ export class PassiveTreePanel {
               : 1.9;
       const pulse = 0.88 + Math.sin(now * 2.6 + node.x * 0.02) * 0.12;
 
-      if (isAlloc || isAvail || isHovered || node.tier === 'keystone' || node.tier === 'origin') {
+      if (isMatch) {
+        const searchPulse = 0.78 + Math.sin(now * 4.2 + node.x * 0.015) * 0.22;
+        const matchHaloR = r * (haloScale + 0.65);
+        const matchGlow = ctx.createRadialGradient(
+          node.x,
+          node.y,
+          r * 0.35,
+          node.x,
+          node.y,
+          matchHaloR
+        );
+        matchGlow.addColorStop(0, `rgba(250, 188, 69, ${0.72 * searchPulse})`);
+        matchGlow.addColorStop(0.5, `rgba(240, 168, 42, ${0.32 * searchPulse})`);
+        matchGlow.addColorStop(1, 'rgba(250, 188, 69, 0)');
+        ctx.fillStyle = matchGlow;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, matchHaloR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pulsing amber highlight ring around matching node
+        const ringPad = 6.5 + Math.sin(now * 4.2) * 2;
+        ctx.strokeStyle = `rgba(250, 188, 69, ${0.85 + 0.15 * searchPulse})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        if (node.tier === 'keystone') {
+          const ro = r + ringPad + 2;
+          ctx.moveTo(node.x, node.y - ro);
+          ctx.lineTo(node.x + ro, node.y);
+          ctx.lineTo(node.x, node.y + ro);
+          ctx.lineTo(node.x - ro, node.y);
+          ctx.closePath();
+        } else {
+          ctx.arc(node.x, node.y, r + ringPad, 0, Math.PI * 2);
+        }
+        ctx.stroke();
+      } else if (
+        isAlloc ||
+        isAvail ||
+        isHovered ||
+        node.tier === 'keystone' ||
+        node.tier === 'origin'
+      ) {
         const glow = ctx.createRadialGradient(node.x, node.y, r * 0.35, node.x, node.y, r * haloScale);
         if (isAlloc) {
           glow.addColorStop(0, `rgba(255, 212, 92, ${0.52 * pulse})`);
@@ -405,7 +598,11 @@ export class PassiveTreePanel {
 
       // Outer ornate socket ring for Origin / Notable / Keystone
       if (node.tier === 'origin' || node.tier === 'notable' || node.tier === 'keystone') {
-        ctx.strokeStyle = isAlloc ? 'rgba(255, 222, 128, 0.72)' : 'rgba(116, 102, 134, 0.45)';
+        ctx.strokeStyle = isMatch
+          ? 'rgba(250, 188, 69, 0.9)'
+          : isAlloc
+            ? 'rgba(255, 222, 128, 0.72)'
+            : 'rgba(116, 102, 134, 0.45)';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         if (node.tier === 'keystone') {
@@ -447,32 +644,63 @@ export class PassiveTreePanel {
       ctx.lineWidth = node.tier === 'keystone' || node.tier === 'origin' ? 3.2 : node.tier === 'notable' ? 2.6 : 2;
       ctx.strokeStyle = isHovered
         ? '#ffffff'
-        : isAlloc
-          ? '#ffe082'
-          : isAvail
-            ? '#b8c8e8'
-            : '#4a4559';
+        : isMatch
+          ? '#fabc45'
+          : isAlloc
+            ? '#ffe082'
+            : isAvail
+              ? '#b8c8e8'
+              : '#4a4559';
       ctx.stroke();
 
       // Inner jewel emblem
-      ctx.fillStyle = isAlloc ? '#fff4d2' : isAvail ? 'rgba(200, 212, 238, 0.55)' : 'rgba(116, 108, 138, 0.35)';
+      ctx.fillStyle = isAlloc
+        ? '#fff4d2'
+        : isMatch
+          ? '#ffd97d'
+          : isAvail
+            ? 'rgba(200, 212, 238, 0.55)'
+            : 'rgba(116, 108, 138, 0.35)';
       ctx.beginPath();
       ctx.arc(node.x, node.y, node.tier === 'small' ? 3.2 : 5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Label below notable/keystone/origin nodes
-      if (node.tier !== 'small' || isHovered) {
+      // Label below notable/keystone/origin nodes, hovered nodes, or active search matches
+      if (node.tier !== 'small' || isHovered || isMatch) {
         ctx.font =
           node.tier === 'keystone' || node.tier === 'origin'
             ? '700 12px Georgia, "Segoe UI", serif'
             : '600 11px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(6, 5, 10, 0.88)';
-        ctx.strokeText(node.name, node.x, node.y + r + 16);
-        ctx.fillStyle = isAlloc ? '#ffe59c' : isHovered ? '#ffffff' : '#c0b8d0';
-        ctx.fillText(node.name, node.x, node.y + r + 16);
+        const labelY = node.y + r + 16;
+
+        if (isMatch) {
+          const textWidth = ctx.measureText(node.name).width;
+          const padX = 7;
+          const boxW = textWidth + padX * 2;
+          const boxH = 18;
+          const boxX = node.x - boxW / 2;
+          const boxY = labelY - 12.5;
+          ctx.fillStyle = 'rgba(12, 11, 17, 0.92)';
+          ctx.strokeStyle = 'rgba(250, 188, 69, 0.88)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(boxX, boxY, boxW, boxH, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffd56b';
+          ctx.fillText(node.name, node.x, labelY);
+        } else {
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(6, 5, 10, 0.88)';
+          ctx.strokeText(node.name, node.x, labelY);
+          ctx.fillStyle = isAlloc ? '#ffe59c' : isHovered ? '#ffffff' : '#c0b8d0';
+          ctx.fillText(node.name, node.x, labelY);
+        }
       }
+
+      ctx.restore();
     }
 
     ctx.restore();

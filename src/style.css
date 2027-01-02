@@ -1105,16 +1105,154 @@ body,
 .passive-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
 
+.passive-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 210px;
+  padding: 4px 8px 4px 10px;
+  background: #0d0b14;
+  border: 1px solid #4e4637;
+  border-radius: 6px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.passive-search-wrap:focus-within {
+  border-color: #fabc45;
+  box-shadow: 0 0 0 1px rgba(250, 188, 69, 0.3), 0 0 12px rgba(250, 188, 69, 0.16);
+}
+
+.passive-search-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: #a99f8d;
+}
+
+.passive-search-input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 2px 0;
+  color: var(--text-main);
+  font-size: 13px;
+  font-family: inherit;
+  user-select: text;
+}
+
+.passive-search-input::placeholder {
+  color: #847b6c;
+}
+
+.passive-search-clear {
+  background: transparent;
+  border: none;
+  color: #a99f8d;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+  transition: color 0.14s ease;
+}
+
+.passive-search-clear:hover {
+  color: var(--text-main);
+}
+
 .passive-points-pill {
-  background: rgba(217, 155, 38, 0.16);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(217, 155, 38, 0.14);
   border: 1px solid #b58934;
   color: var(--gold-bright);
   padding: 5px 12px;
-  border-radius: 20px;
+  border-radius: 6px;
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.passive-points-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0bf5c;
+  box-shadow: 0 0 6px rgba(240, 191, 92, 0.65);
+}
+
+.passive-refund-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.passive-refund-btn {
+  background: #1a1520;
+  color: #ffb4ab;
+  border: 1px solid #93232c;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.passive-refund-btn:hover:not(:disabled) {
+  border-color: #f07b73;
+  background: rgba(147, 0, 10, 0.28);
+}
+
+.passive-refund-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  border-color: rgba(147, 35, 44, 0.45);
+  color: #9e8185;
+}
+
+.passive-refund-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.passive-refund-confirm-btn {
+  background: linear-gradient(180deg, #9a1e29, #6e121b);
+  color: #ffece9;
+  border: 1px solid #ff8a80;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 0 12px rgba(199, 38, 56, 0.32);
+}
+
+.passive-refund-confirm-btn:hover {
+  background: linear-gradient(180deg, #b52431, #831620);
+}
+
+.passive-refund-cancel-btn {
+  background: #231d2d;
+  color: var(--text-main);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.passive-refund-cancel-btn:hover {
+  border-color: var(--gold-bright);
 }
 
 .passive-canvas-wrap {
