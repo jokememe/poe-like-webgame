@@ -12,14 +12,78 @@ function resolveAudioContextCtor(): AudioContextCtor | null {
 }
 
 /**
+ * Minimum interval (in seconds, on AudioContext.currentTime) between repeated
+ * playback of the same sound key. `lootDrop` is keyed by rarity so common drops
+ * never block rare or unique drop chimes in the same frame.
+ */
+export const SOUND_COOLDOWNS: Record<SoundEvent['kind'], number> = {
+  cleave: 0.06,
+  fireballCast: 0.06,
+  fireballExplode: 0.05,
+  frostNova: 0.08,
+  flameDash: 0.08,
+  enemyHit: 0.045,
+  enemyCrit: 0.05,
+  enemyKill: 0.05,
+  lootDrop: 0.06,
+  gemDrop: 0.06,
+  gemSocket: 0.06,
+  propBreak: 0.05,
+  shrineActivate: 0.12,
+  chestOpen: 0.08,
+  bossTelegraph: 0.12,
+  bossSlam: 0.12,
+  portalDescend: 0.12,
+  levelUp: 0.25,
+  flask: 0.08,
+  uiClick: 0.035,
+};
+
+/**
+ * Maximum number of concurrent active voices before excess non-critical
+ * combat sounds are dropped.
+ */
+export const MAX_ACTIVE_VOICES = 20;
+
+function getCooldownKey(event: SoundEvent): string {
+  if (event.kind === 'lootDrop') {
+    return `lootDrop:${event.rarity}`;
+  }
+  return event.kind;
+}
+
+function isCriticalEvent(event: SoundEvent): boolean {
+  switch (event.kind) {
+    case 'levelUp':
+    case 'gemDrop':
+    case 'gemSocket':
+    case 'shrineActivate':
+    case 'chestOpen':
+    case 'bossTelegraph':
+    case 'bossSlam':
+    case 'portalDescend':
+    case 'flask':
+    case 'uiClick':
+      return true;
+    case 'lootDrop':
+      return event.rarity === 'rare' || event.rarity === 'unique';
+    default:
+      return false;
+  }
+}
+
+/**
  * Lightweight, zero-asset dark-fantasy Web Audio synthesizer.
  * Gracefully unlocks on first user gesture and safely no-ops when muted
  * or when AudioContext is unavailable (Node/Vitest/headless environments).
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterOut: AudioNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private lastPlayedAt = new Map<string, number>();
+  private activeVoices = 0;
 
   public isMuted(): boolean {
     return this.muted;
@@ -34,11 +98,15 @@ export class SoundEngine {
     return this.muted;
   }
 
+  public getActiveVoiceCount(): number {
+    return this.activeVoices;
+  }
+
   public unlock(): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {
+      ctx.resume()?.catch?.(() => {
         // Ignore autoplay rejection until next user gesture
       });
     }
@@ -49,70 +117,88 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      ctx.resume()?.catch?.(() => {});
     }
+    if (ctx.state !== 'running') {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const key = getCooldownKey(event);
+    const cooldown = SOUND_COOLDOWNS[event.kind];
+    const lastPlayed = this.lastPlayedAt.get(key);
+    if (lastPlayed !== undefined && now >= lastPlayed && now - lastPlayed < cooldown) {
+      return;
+    }
+
+    const critical = isCriticalEvent(event);
+    if (!critical && this.activeVoices >= MAX_ACTIVE_VOICES) {
+      return;
+    }
+
+    this.lastPlayedAt.set(key, now);
 
     try {
       switch (event.kind) {
         case 'cleave':
-          this.playCleave(ctx);
+          this.playCleave(ctx, critical);
           break;
         case 'fireballCast':
-          this.playFireballCast(ctx);
+          this.playFireballCast(ctx, critical);
           break;
         case 'fireballExplode':
-          this.playFireballExplode(ctx, event.isCrit);
+          this.playFireballExplode(ctx, event.isCrit, critical);
           break;
         case 'frostNova':
-          this.playFrostNova(ctx);
+          this.playFrostNova(ctx, critical);
           break;
         case 'flameDash':
-          this.playFlameDash(ctx);
+          this.playFlameDash(ctx, critical);
           break;
         case 'enemyHit':
-          this.playEnemyHit(ctx);
+          this.playEnemyHit(ctx, critical);
           break;
         case 'enemyCrit':
-          this.playEnemyCrit(ctx);
+          this.playEnemyCrit(ctx, critical);
           break;
         case 'enemyKill':
-          this.playEnemyKill(ctx, event.isElite);
+          this.playEnemyKill(ctx, event.isElite, critical);
           break;
         case 'lootDrop':
-          this.playLootDrop(ctx, event.rarity);
+          this.playLootDrop(ctx, event.rarity, critical);
           break;
         case 'gemDrop':
-          this.playGemChime(ctx, true);
+          this.playGemChime(ctx, true, critical);
           break;
         case 'gemSocket':
-          this.playGemChime(ctx, false);
+          this.playGemChime(ctx, false, critical);
           break;
         case 'propBreak':
-          this.playPropBreak(ctx);
+          this.playPropBreak(ctx, critical);
           break;
         case 'shrineActivate':
-          this.playShrineActivate(ctx);
+          this.playShrineActivate(ctx, critical);
           break;
         case 'chestOpen':
-          this.playChestOpen(ctx);
+          this.playChestOpen(ctx, critical);
           break;
         case 'bossTelegraph':
-          this.playBossTelegraph(ctx);
+          this.playBossTelegraph(ctx, critical);
           break;
         case 'bossSlam':
-          this.playBossSlam(ctx);
+          this.playBossSlam(ctx, critical);
           break;
         case 'portalDescend':
-          this.playShrineActivate(ctx);
+          this.playShrineActivate(ctx, critical);
           break;
         case 'levelUp':
-          this.playLevelUp(ctx);
+          this.playLevelUp(ctx, critical);
           break;
         case 'flask':
-          this.playFlask(ctx);
+          this.playFlask(ctx, critical);
           break;
         case 'uiClick':
-          this.playUiClick(ctx);
+          this.playUiClick(ctx, critical);
           break;
       }
     } catch {
@@ -131,10 +217,78 @@ export class SoundEngine {
     const Ctor = resolveAudioContextCtor();
     if (!Ctor) return null;
     try {
-      this.ctx = new Ctor();
+      const ctx = new Ctor();
+      this.ctx = ctx;
+      this.masterOut = this.createMasterOutput(ctx);
       return this.ctx;
     } catch {
       return null;
+    }
+  }
+
+  private createMasterOutput(ctx: AudioContext): AudioNode {
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      try {
+        const compressor = ctx.createDynamicsCompressor();
+        if (compressor.threshold) compressor.threshold.value = -16;
+        if (compressor.knee) compressor.knee.value = 18;
+        if (compressor.ratio) compressor.ratio.value = 6;
+        if (compressor.attack) compressor.attack.value = 0.003;
+        if (compressor.release) compressor.release.value = 0.15;
+        compressor.connect(ctx.destination);
+        return compressor;
+      } catch {
+        // Fall back to direct destination if compressor setup fails
+      }
+    }
+    return ctx.destination;
+  }
+
+  private connectAndSchedule(
+    ctx: AudioContext,
+    source: OscillatorNode | AudioBufferSourceNode,
+    chainNodes: AudioNode[],
+    startTime: number,
+    stopTime: number,
+    critical: boolean
+  ): boolean {
+    if (!critical && this.activeVoices >= MAX_ACTIVE_VOICES) {
+      return false;
+    }
+
+    const destination = this.masterOut ?? ctx.destination;
+    const allNodes: AudioNode[] = [source, ...chainNodes];
+    let current: AudioNode = source;
+    for (const node of chainNodes) {
+      current.connect(node);
+      current = node;
+    }
+    current.connect(destination);
+
+    this.activeVoices += 1;
+    let cleanedUp = false;
+    const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+      for (const node of allNodes) {
+        try {
+          node.disconnect();
+        } catch {
+          // Ignore disconnect errors on closed or already-disconnected nodes
+        }
+      }
+    };
+
+    source.onended = cleanup;
+
+    try {
+      source.start(startTime);
+      source.stop(stopTime);
+      return true;
+    } catch (err) {
+      cleanup();
+      throw err;
     }
   }
 
@@ -152,7 +306,7 @@ export class SoundEngine {
     return buffer;
   }
 
-  private playCleave(ctx: AudioContext): void {
+  private playCleave(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     // Sweeping filtered noise whoosh
     const src = ctx.createBufferSource();
@@ -169,9 +323,7 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.18, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.17);
+    this.connectAndSchedule(ctx, src, [filter, gain], now, now + 0.17, critical);
 
     // Metallic blade ring accent
     const osc = ctx.createOscillator();
@@ -183,12 +335,10 @@ export class SoundEngine {
     oscGain.gain.setValueAtTime(0.07, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
-    osc.connect(oscGain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.13);
+    this.connectAndSchedule(ctx, osc, [oscGain], now, now + 0.13, critical);
   }
 
-  private playFireballCast(ctx: AudioContext): void {
+  private playFireballCast(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.getNoiseBuffer(ctx);
@@ -205,12 +355,10 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.15, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.24);
+    this.connectAndSchedule(ctx, src, [filter, gain], now, now + 0.24, critical);
   }
 
-  private playFireballExplode(ctx: AudioContext, isCrit: boolean): void {
+  private playFireballExplode(ctx: AudioContext, isCrit: boolean, critical: boolean): void {
     const now = ctx.currentTime;
     // Deep sub-bass boom
     const osc = ctx.createOscillator();
@@ -222,9 +370,7 @@ export class SoundEngine {
     oscGain.gain.setValueAtTime(isCrit ? 0.28 : 0.22, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
 
-    osc.connect(oscGain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.35);
+    this.connectAndSchedule(ctx, osc, [oscGain], now, now + 0.35, critical);
 
     // Fiery blast roar
     const src = ctx.createBufferSource();
@@ -239,12 +385,10 @@ export class SoundEngine {
     gain.gain.setValueAtTime(isCrit ? 0.22 : 0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.36);
+    this.connectAndSchedule(ctx, src, [filter, gain], now, now + 0.36, critical);
   }
 
-  private playFrostNova(ctx: AudioContext): void {
+  private playFrostNova(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     // Crystalline ice harmonics
     const freqs = [1180, 1568, 2093, 2637];
@@ -260,9 +404,7 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(0.065, t0 + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
 
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.35);
+      this.connectAndSchedule(ctx, osc, [gain], t0, t0 + 0.35, critical);
     });
 
     // Crisp shatter burst
@@ -276,12 +418,10 @@ export class SoundEngine {
     nGain.gain.setValueAtTime(0.11, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
-    src.connect(hp).connect(nGain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.19);
+    this.connectAndSchedule(ctx, src, [hp, nGain], now, now + 0.19, critical);
   }
 
-  private playFlameDash(ctx: AudioContext): void {
+  private playFlameDash(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.getNoiseBuffer(ctx);
@@ -296,9 +436,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.21);
+    this.connectAndSchedule(ctx, src, [filter, gain], now, now + 0.21, critical);
 
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -313,12 +451,10 @@ export class SoundEngine {
     oGain.gain.setValueAtTime(0.055, now);
     oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
 
-    osc.connect(oFilter).connect(oGain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.17);
+    this.connectAndSchedule(ctx, osc, [oFilter, oGain], now, now + 0.17, critical);
   }
 
-  private playEnemyHit(ctx: AudioContext): void {
+  private playEnemyHit(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
@@ -329,12 +465,10 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.12, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
 
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.1);
+    this.connectAndSchedule(ctx, osc, [gain], now, now + 0.1, critical);
   }
 
-  private playEnemyCrit(ctx: AudioContext): void {
+  private playEnemyCrit(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     // Heavy impact thud
     const low = ctx.createOscillator();
@@ -350,9 +484,7 @@ export class SoundEngine {
     lowGain.gain.setValueAtTime(0.18, now);
     lowGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
 
-    low.connect(lpf).connect(lowGain).connect(ctx.destination);
-    low.start(now);
-    low.stop(now + 0.15);
+    this.connectAndSchedule(ctx, low, [lpf, lowGain], now, now + 0.15, critical);
 
     // Metallic crit chime ping
     const ping = ctx.createOscillator();
@@ -364,12 +496,10 @@ export class SoundEngine {
     pingGain.gain.setValueAtTime(0.08, now);
     pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
-    ping.connect(pingGain).connect(ctx.destination);
-    ping.start(now);
-    ping.stop(now + 0.13);
+    this.connectAndSchedule(ctx, ping, [pingGain], now, now + 0.13, critical);
   }
 
-  private playEnemyKill(ctx: AudioContext, isElite: boolean): void {
+  private playEnemyKill(ctx: AudioContext, isElite: boolean, critical: boolean): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -380,12 +510,10 @@ export class SoundEngine {
     gain.gain.setValueAtTime(isElite ? 0.22 : 0.13, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (isElite ? 0.36 : 0.19));
 
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + (isElite ? 0.37 : 0.2));
+    this.connectAndSchedule(ctx, osc, [gain], now, now + (isElite ? 0.37 : 0.2), critical);
   }
 
-  private playLootDrop(ctx: AudioContext, rarity: ItemRarity): void {
+  private playLootDrop(ctx: AudioContext, rarity: ItemRarity, critical: boolean): void {
     const now = ctx.currentTime;
     // PoE-inspired metallic chime; Rare/Unique drops play a rich ascending harmonic chord
     const notes =
@@ -410,13 +538,11 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(peak, t0 + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
 
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.02);
+      this.connectAndSchedule(ctx, osc, [gain], t0, t0 + dur + 0.02, critical);
     });
   }
 
-  private playGemChime(ctx: AudioContext, isDrop: boolean): void {
+  private playGemChime(ctx: AudioContext, isDrop: boolean, critical: boolean): void {
     const now = ctx.currentTime;
     const notes = isDrop ? [1046.5, 1318.5, 1567.98] : [659.25, 987.77];
     notes.forEach((freq, i) => {
@@ -430,13 +556,11 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(0.09, t0 + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
 
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.32);
+      this.connectAndSchedule(ctx, osc, [gain], t0, t0 + 0.32, critical);
     });
   }
 
-  private playPropBreak(ctx: AudioContext): void {
+  private playPropBreak(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.getNoiseBuffer(ctx);
@@ -447,12 +571,10 @@ export class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.14, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(now);
-    src.stop(now + 0.15);
+    this.connectAndSchedule(ctx, src, [filter, gain], now, now + 0.15, critical);
   }
 
-  private playShrineActivate(ctx: AudioContext): void {
+  private playShrineActivate(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     [392, 587.33, 783.99].forEach((freq, i) => {
       const t0 = now + i * 0.06;
@@ -463,13 +585,11 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.001, t0);
       gain.gain.linearRampToValueAtTime(0.1, t0 + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.58);
+      this.connectAndSchedule(ctx, osc, [gain], t0, t0 + 0.58, critical);
     });
   }
 
-  private playChestOpen(ctx: AudioContext): void {
+  private playChestOpen(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
@@ -478,12 +598,10 @@ export class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.24);
+    this.connectAndSchedule(ctx, osc, [gain], now, now + 0.24, critical);
   }
 
-  private playBossTelegraph(ctx: AudioContext): void {
+  private playBossTelegraph(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -496,12 +614,10 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(0.12, now + 0.06);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-    osc.connect(filter).connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.4);
+    this.connectAndSchedule(ctx, osc, [filter, gain], now, now + 0.4, critical);
   }
 
-  private playBossSlam(ctx: AudioContext): void {
+  private playBossSlam(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -510,12 +626,10 @@ export class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.32, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.52);
+    this.connectAndSchedule(ctx, osc, [gain], now, now + 0.52, critical);
   }
 
-  private playLevelUp(ctx: AudioContext): void {
+  private playLevelUp(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     // Resonant dark-fantasy minor-to-fifth fanfare chord (D4 - A4 - D5 - F#5)
     const notes = [293.66, 440, 587.33, 739.99];
@@ -530,13 +644,11 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(0.11, t0 + 0.03);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.72);
 
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.75);
+      this.connectAndSchedule(ctx, osc, [gain], t0, t0 + 0.75, critical);
     });
   }
 
-  private playFlask(ctx: AudioContext): void {
+  private playFlask(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     // Crisp liquid sip / ascending shimmer
     const osc = ctx.createOscillator();
@@ -550,12 +662,10 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.1, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.19);
+    this.connectAndSchedule(ctx, osc, [gain], now, now + 0.19, critical);
   }
 
-  private playUiClick(ctx: AudioContext): void {
+  private playUiClick(ctx: AudioContext, critical: boolean): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
@@ -566,8 +676,6 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
 
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.055);
+    this.connectAndSchedule(ctx, osc, [gain], now, now + 0.055, critical);
   }
 }
