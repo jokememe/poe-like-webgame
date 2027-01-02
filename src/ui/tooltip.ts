@@ -46,6 +46,10 @@ function formatDelta(stat: StatKey, delta: number): string {
 
 export class TooltipController {
   private el: HTMLDivElement;
+  private activeKey: string | null = null;
+  private cachedWidth = 0;
+  private cachedHeight = 0;
+  private visible = false;
 
   constructor(root: HTMLElement) {
     this.el = document.createElement('div');
@@ -60,6 +64,14 @@ export class TooltipController {
     hintText?: string,
     equippedCompare?: Item | null
   ): void {
+    const compareId =
+      equippedCompare && equippedCompare.id !== item.id ? equippedCompare.id : '';
+    const key = `item:${item.id}|${hintText ?? ''}|${compareId}`;
+    if (this.visible && this.activeKey === key) {
+      this.position(clientX, clientY);
+      return;
+    }
+
     const rarityClass = `rarity-${item.rarity}`;
     const rarityLabel = item.rarity.toUpperCase();
     const slotLabel = item.slot.charAt(0).toUpperCase() + item.slot.slice(1);
@@ -112,6 +124,7 @@ export class TooltipController {
         ${hintText ? `<div class="tt-hint">${escapeHtml(hintText)}</div>` : ''}
       </div>
     `;
+    this.showAndMeasure(key);
     this.position(clientX, clientY);
   }
 
@@ -121,6 +134,12 @@ export class TooltipController {
     clientY: number,
     hintText?: string
   ): void {
+    const key = `gem:${gem.kind}|${hintText ?? ''}`;
+    if (this.visible && this.activeKey === key) {
+      this.position(clientX, clientY);
+      return;
+    }
+
     const colorClass = gem.color === 'green' ? 'gem-tt-green' : gem.color === 'red' ? 'gem-tt-red' : 'gem-tt-blue';
     const tags = gem.compatibleTags.length > 0 ? gem.compatibleTags.join(', ').toUpperCase() : 'ALL SKILLS';
     this.el.className = `arpg-tooltip tooltip-gem ${colorClass}`;
@@ -136,6 +155,7 @@ export class TooltipController {
         ${hintText ? `<div class="tt-hint">${escapeHtml(hintText)}</div>` : ''}
       </div>
     `;
+    this.showAndMeasure(key);
     this.position(clientX, clientY);
   }
 
@@ -148,6 +168,15 @@ export class TooltipController {
     const mana = eff ? eff.manaCost : skill.manaCost;
     const cd = eff ? eff.cooldown : skill.cooldown;
     const dmgPct = Math.round((eff ? eff.damageMultiplier : skill.damageMultiplier) * 100);
+    const projCount = eff ? eff.projectileCount : 1;
+    const chainCount = eff ? eff.chainCount : 0;
+    const linkedKinds = eff ? eff.linkedGemKinds.join(',') : '';
+    const key = `skill:${skill.id}|${mana}|${cd}|${dmgPct}|${projCount}|${chainCount}|${linkedKinds}`;
+    if (this.visible && this.activeKey === key) {
+      this.position(clientX, clientY);
+      return;
+    }
+
     const linkedHtml =
       eff && eff.linkedGemKinds.length > 0
         ? `<div class="tt-divider"></div><div class="tt-section-label">Linked Supports</div>${eff.linkedGemKinds
@@ -170,6 +199,7 @@ export class TooltipController {
         ${linkedHtml}
       </div>
     `;
+    this.showAndMeasure(key);
     this.position(clientX, clientY);
   }
 
@@ -179,6 +209,12 @@ export class TooltipController {
     clientX: number,
     clientY: number
   ): void {
+    const key = `passive:${node.id}|${statusLabel}`;
+    if (this.visible && this.activeKey === key) {
+      this.position(clientX, clientY);
+      return;
+    }
+
     const tierClass =
       node.tier === 'keystone'
         ? 'rarity-rare'
@@ -198,29 +234,41 @@ export class TooltipController {
         <div class="tt-hint">${escapeHtml(statusLabel)}</div>
       </div>
     `;
+    this.showAndMeasure(key);
     this.position(clientX, clientY);
   }
 
   public hide(): void {
+    if (!this.visible) return;
     this.el.classList.add('hidden');
+    this.activeKey = null;
+    this.visible = false;
+  }
+
+  private showAndMeasure(key: string): void {
+    this.el.classList.remove('hidden');
+    const rect = this.el.getBoundingClientRect();
+    this.cachedWidth = rect.width;
+    this.cachedHeight = rect.height;
+    this.activeKey = key;
+    this.visible = true;
   }
 
   private position(clientX: number, clientY: number): void {
-    this.el.classList.remove('hidden');
     const pad = 16;
-    const rect = this.el.getBoundingClientRect();
     let x = clientX + pad;
     let y = clientY + pad;
 
-    if (x + rect.width > window.innerWidth - 12) {
-      x = clientX - rect.width - pad;
+    if (x + this.cachedWidth > window.innerWidth - 12) {
+      x = clientX - this.cachedWidth - pad;
     }
-    if (y + rect.height > window.innerHeight - 12) {
-      y = clientY - rect.height - pad;
+    if (y + this.cachedHeight > window.innerHeight - 12) {
+      y = clientY - this.cachedHeight - pad;
     }
 
-    this.el.style.left = `${Math.max(8, x)}px`;
-    this.el.style.top = `${Math.max(8, y)}px`;
+    const clampedX = Math.max(8, x);
+    const clampedY = Math.max(8, y);
+    this.el.style.transform = `translate3d(${clampedX}px, ${clampedY}px, 0)`;
   }
 }
 
