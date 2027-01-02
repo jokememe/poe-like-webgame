@@ -23,6 +23,7 @@ import {
   type InputState,
 } from './game/engine';
 import { SUPPORT_GEMS } from './game/gems';
+import { SettingsStore, type GameSettings } from './game/settings';
 import type { GameState, SkillId } from './game/types';
 import {
   ThreeRenderer,
@@ -34,6 +35,7 @@ import { HudView } from './ui/hud';
 import { InventoryPanel } from './ui/inventoryPanel';
 import { MinimapView } from './ui/minimap';
 import { PassiveTreePanel } from './ui/passiveTreePanel';
+import { SettingsModal } from './ui/settingsModal';
 import { TooltipController } from './ui/tooltip';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -43,9 +45,11 @@ const hudRoot = document.getElementById('hud-root') as HTMLElement;
 const invRoot = document.getElementById('inventory-root') as HTMLElement;
 const gemRoot = document.getElementById('gem-panel-root') as HTMLElement;
 const ptRoot = document.getElementById('passive-tree-root') as HTMLElement;
+const settingsRoot = document.getElementById('settings-root') as HTMLElement;
 const tooltipRoot = document.getElementById('tooltip-root') as HTMLElement;
 
 let state: GameState = createInitialGameState();
+const settingsStore = new SettingsStore();
 const renderer = new ThreeRenderer(canvas, overlayCanvas);
 const minimap = new MinimapView(minimapRoot);
 const tooltip = new TooltipController(tooltipRoot);
@@ -67,7 +71,28 @@ let mouseLeftHeld = false;
 let mouseRightHeld = false;
 
 function syncPauseState(): void {
-  state.paused = passiveTreePanel.isOpen() || hud.isHelpOpen();
+  state.paused = passiveTreePanel.isOpen() || hud.isHelpOpen() || settingsModal.isOpen();
+}
+
+function setSettingsOpen(open: boolean): void {
+  if (open) {
+    inventoryPanel.setOpen(false);
+    gemPanel.setOpen(false);
+    passiveTreePanel.setOpen(false);
+    hud.setHelpOpen(false);
+  }
+  settingsModal.setOpen(open);
+  hud.setSettingsOpen(open);
+  syncPauseState();
+}
+
+function toggleAudioMute(): void {
+  const nextMuted = !settingsStore.get().muted;
+  settingsStore.update({ muted: nextMuted });
+  if (!nextMuted) {
+    sound.unlock();
+    sound.play({ kind: 'uiClick' });
+  }
 }
 
 const hud = new HudView(
@@ -85,6 +110,7 @@ const hud = new HudView(
     onToggleInventory: () => {
       const next = !inventoryPanel.isOpen();
       if (next) {
+        setSettingsOpen(false);
         passiveTreePanel.setOpen(false);
         gemPanel.setOpen(false);
       }
@@ -94,6 +120,7 @@ const hud = new HudView(
     onToggleGems: () => {
       const next = !gemPanel.isOpen();
       if (next) {
+        setSettingsOpen(false);
         passiveTreePanel.setOpen(false);
         inventoryPanel.setOpen(false);
       }
@@ -103,6 +130,7 @@ const hud = new HudView(
     onTogglePassiveTree: () => {
       const next = !passiveTreePanel.isOpen();
       if (next) {
+        setSettingsOpen(false);
         inventoryPanel.setOpen(false);
         gemPanel.setOpen(false);
         hud.setHelpOpen(false);
@@ -117,18 +145,19 @@ const hud = new HudView(
     onToggleHelp: () => {
       const next = !hud.isHelpOpen();
       if (next) {
+        setSettingsOpen(false);
         passiveTreePanel.setOpen(false);
       }
       hud.setHelpOpen(next);
       syncPauseState();
     },
     onToggleMute: () => {
-      const muted = sound.toggleMute();
-      hud.setMuted(muted);
-      if (!muted) {
-        sound.unlock();
-        sound.play({ kind: 'uiClick' });
-      }
+      toggleAudioMute();
+    },
+    onToggleSettings: () => {
+      const next = !settingsModal.isOpen();
+      setSettingsOpen(next);
+      sound.play({ kind: 'uiClick' });
     },
     onRestart: () => {
       state = createInitialGameState();
@@ -136,6 +165,7 @@ const hud = new HudView(
       gemPanel.setOpen(false);
       passiveTreePanel.setOpen(false);
       hud.setHelpOpen(false);
+      setSettingsOpen(false);
       minimap.setOverlayMode(false);
       syncPauseState();
     },
@@ -214,12 +244,40 @@ const passiveTreePanel = new PassiveTreePanel(
   tooltip
 );
 
+const settingsModal = new SettingsModal(settingsRoot, settingsStore.get(), {
+  onChange: (patch) => {
+    settingsStore.update(patch);
+  },
+  onReset: () => {
+    settingsStore.reset();
+  },
+  onClose: () => {
+    setSettingsOpen(false);
+  },
+  onUiClick: () => {
+    sound.unlock();
+    sound.play({ kind: 'uiClick' });
+  },
+});
+
+function applyGameSettings(settings: GameSettings): void {
+  sound.applyAudioSettings(settings);
+  renderer.applySettings(settings);
+  hud.setMuted(settings.muted);
+  settingsModal.sync(settings);
+}
+
+applyGameSettings(settingsStore.get());
+settingsStore.subscribe(applyGameSettings);
+
 // === INPUT HANDLING ===
 window.addEventListener('resize', () => renderer.resize());
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+  const settingsOpen = settingsModal.isOpen();
   if (
+    !settingsOpen &&
     ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)
   ) {
     e.preventDefault();
@@ -229,7 +287,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.repeat) return;
 
-  if (code === 'Tab') {
+  if (code === 'Tab' && !settingsOpen) {
     minimap.toggleOverlay();
     sound.play({ kind: 'uiClick' });
     return;
@@ -238,6 +296,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyI') {
     const next = !inventoryPanel.isOpen();
     if (next) {
+      setSettingsOpen(false);
       passiveTreePanel.setOpen(false);
       gemPanel.setOpen(false);
     }
@@ -249,6 +308,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyK') {
     const next = !gemPanel.isOpen();
     if (next) {
+      setSettingsOpen(false);
       passiveTreePanel.setOpen(false);
       inventoryPanel.setOpen(false);
     }
@@ -260,6 +320,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyP' || code === 'KeyT') {
     const next = !passiveTreePanel.isOpen();
     if (next) {
+      setSettingsOpen(false);
       inventoryPanel.setOpen(false);
       gemPanel.setOpen(false);
       hud.setHelpOpen(false);
@@ -271,28 +332,35 @@ window.addEventListener('keydown', (e) => {
 
   if (code === 'KeyH') {
     const next = !hud.isHelpOpen();
-    if (next) passiveTreePanel.setOpen(false);
+    if (next) {
+      setSettingsOpen(false);
+      passiveTreePanel.setOpen(false);
+    }
     hud.setHelpOpen(next);
     syncPauseState();
     return;
   }
 
   if (code === 'KeyM') {
-    const muted = sound.toggleMute();
-    hud.setMuted(muted);
-    if (!muted) {
-      sound.unlock();
-      sound.play({ kind: 'uiClick' });
-    }
+    toggleAudioMute();
     return;
   }
 
   if (code === 'Escape') {
+    if (settingsModal.isOpen()) {
+      setSettingsOpen(false);
+      return;
+    }
     if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
     else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
     else if (gemPanel.isOpen()) gemPanel.setOpen(false);
     else if (hud.isHelpOpen()) hud.setHelpOpen(false);
     else if (minimap.isOverlayMode()) minimap.setOverlayMode(false);
+    else {
+      setSettingsOpen(true);
+      sound.play({ kind: 'uiClick' });
+      return;
+    }
     syncPauseState();
     return;
   }

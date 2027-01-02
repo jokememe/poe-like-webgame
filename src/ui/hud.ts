@@ -19,6 +19,7 @@ export interface HudCallbacks {
   onToggleMinimap: () => void;
   onToggleHelp: () => void;
   onToggleMute: () => void;
+  onToggleSettings: () => void;
   onRestart: () => void;
 }
 
@@ -58,6 +59,7 @@ export class HudView {
   private muteBtnEl!: HTMLButtonElement;
   private muteIconEl!: HTMLElement;
   private muteLabelEl!: HTMLElement;
+  private settingsBtnEl!: HTMLButtonElement;
   private skillEls: Record<
     SkillId,
     {
@@ -160,6 +162,10 @@ export class HudView {
           <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
           <span id="mute-label">Audio</span>
           <kbd>M</kbd>
+        </button>
+        <button id="btn-settings" class="hud-nav-btn hud-settings-btn" type="button" aria-label="Settings" aria-expanded="false" title="Settings (Esc)">
+          ${HUD_SVG_ICONS.settings}
+          <kbd>Esc</kbd>
         </button>
       </div>
 
@@ -264,7 +270,7 @@ export class HudView {
             <div class="ctrl-row"><kbd>I</kbd><span>Inventory &amp; Equipment (hover to compare)</span></div>
             <div class="ctrl-row"><kbd>P / T</kbd><span>Passive Skill Tree (Pan &amp; Zoom)</span></div>
             <div class="ctrl-row"><kbd>M</kbd><span>Toggle Audio Mute</span></div>
-            <div class="ctrl-row"><kbd>Esc</kbd><span>Close active panel or overlay</span></div>
+            <div class="ctrl-row"><kbd>Esc</kbd><span>Close active panel or open Settings</span></div>
           </div>
         </div>
       </div>
@@ -303,6 +309,7 @@ export class HudView {
     this.muteBtnEl = root.querySelector('#btn-mute')!;
     this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
     this.muteLabelEl = root.querySelector('#mute-label')!;
+    this.settingsBtnEl = root.querySelector('#btn-settings')!;
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
@@ -358,10 +365,18 @@ export class HudView {
     );
     root.querySelector('#btn-help')!.addEventListener('click', () => this.callbacks.onToggleHelp());
     root.querySelector('#btn-mute')!.addEventListener('click', () => this.callbacks.onToggleMute());
+    root.querySelector('#btn-settings')!.addEventListener('click', () =>
+      this.callbacks.onToggleSettings()
+    );
     root.querySelector('#btn-close-help')!.addEventListener('click', () =>
       this.callbacks.onToggleHelp()
     );
     root.querySelector('#btn-restart')!.addEventListener('click', () => this.callbacks.onRestart());
+  }
+
+  public setSettingsOpen(open: boolean): void {
+    this.settingsBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    this.settingsBtnEl.classList.toggle('is-active', open);
   }
 
   public setMuted(muted: boolean): void {

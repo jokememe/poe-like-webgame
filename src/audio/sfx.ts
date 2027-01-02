@@ -11,15 +11,33 @@ function resolveAudioContextCtor(): AudioContextCtor | null {
   return w.AudioContext ?? w.webkitAudioContext ?? null;
 }
 
+function clampGain(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(0, Math.min(1, value));
+}
+
+export interface AudioVolumes {
+  master: number;
+  sfx: number;
+  ui: number;
+}
+
 /**
  * Lightweight, zero-asset dark-fantasy Web Audio synthesizer.
+ * Routes synthesized audio through Master, SFX, and UI GainNodes.
  * Gracefully unlocks on first user gesture and safely no-ops when muted
  * or when AudioContext is unavailable (Node/Vitest/headless environments).
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private masterVolume = 0.8;
+  private sfxVolume = 0.75;
+  private uiVolume = 0.65;
 
   public isMuted(): boolean {
     return this.muted;
@@ -27,11 +45,61 @@ export class SoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    this.syncGainNodes();
   }
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    this.syncGainNodes();
     return this.muted;
+  }
+
+  public setMasterVolume(volume: number): void {
+    this.masterVolume = clampGain(volume);
+    this.syncGainNodes();
+  }
+
+  public setSfxVolume(volume: number): void {
+    this.sfxVolume = clampGain(volume);
+    this.syncGainNodes();
+  }
+
+  public setUiVolume(volume: number): void {
+    this.uiVolume = clampGain(volume);
+    this.syncGainNodes();
+  }
+
+  public getVolumes(): AudioVolumes {
+    return {
+      master: this.masterVolume,
+      sfx: this.sfxVolume,
+      ui: this.uiVolume,
+    };
+  }
+
+  public applyAudioSettings(settings: {
+    masterVolume: number;
+    sfxVolume: number;
+    uiVolume: number;
+    muted: boolean;
+  }): void {
+    this.masterVolume = clampGain(settings.masterVolume / 100);
+    this.sfxVolume = clampGain(settings.sfxVolume / 100);
+    this.uiVolume = clampGain(settings.uiVolume / 100);
+    this.muted = settings.muted;
+    this.syncGainNodes();
+  }
+
+  private syncGainNodes(): void {
+    if (this.masterGain) {
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+    }
+    if (this.sfxGain) {
+      this.sfxGain.gain.value = this.sfxVolume;
+    }
+    if (this.uiGain) {
+      this.uiGain.gain.value = this.uiVolume;
+    }
   }
 
   public unlock(): void {
@@ -131,11 +199,29 @@ export class SoundEngine {
     const Ctor = resolveAudioContextCtor();
     if (!Ctor) return null;
     try {
-      this.ctx = new Ctor();
+      const ctx = new Ctor();
+      const masterGain = ctx.createGain();
+      const sfxGain = ctx.createGain();
+      const uiGain = ctx.createGain();
+      sfxGain.connect(masterGain);
+      uiGain.connect(masterGain);
+      masterGain.connect(ctx.destination);
+      this.ctx = ctx;
+      this.masterGain = masterGain;
+      this.sfxGain = sfxGain;
+      this.uiGain = uiGain;
+      this.syncGainNodes();
       return this.ctx;
     } catch {
       return null;
     }
+  }
+
+  private getBus(kind: 'sfx' | 'ui', ctx: AudioContext): AudioNode {
+    if (kind === 'ui') {
+      return this.uiGain ?? this.masterGain ?? ctx.destination;
+    }
+    return this.sfxGain ?? this.masterGain ?? ctx.destination;
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -169,7 +255,8 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.18, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    const out = this.getBus('sfx', ctx);
+    src.connect(filter).connect(gain).connect(out);
     src.start(now);
     src.stop(now + 0.17);
 
@@ -183,7 +270,7 @@ export class SoundEngine {
     oscGain.gain.setValueAtTime(0.07, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
-    osc.connect(oscGain).connect(ctx.destination);
+    osc.connect(oscGain).connect(out);
     osc.start(now);
     osc.stop(now + 0.13);
   }
@@ -205,13 +292,14 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.15, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect(this.getBus('sfx', ctx));
     src.start(now);
     src.stop(now + 0.24);
   }
 
   private playFireballExplode(ctx: AudioContext, isCrit: boolean): void {
     const now = ctx.currentTime;
+    const out = this.getBus('sfx', ctx);
     // Deep sub-bass boom
     const osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -222,7 +310,7 @@ export class SoundEngine {
     oscGain.gain.setValueAtTime(isCrit ? 0.28 : 0.22, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
 
-    osc.connect(oscGain).connect(ctx.destination);
+    osc.connect(oscGain).connect(out);
     osc.start(now);
     osc.stop(now + 0.35);
 
@@ -239,13 +327,14 @@ export class SoundEngine {
     gain.gain.setValueAtTime(isCrit ? 0.22 : 0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect(out);
     src.start(now);
     src.stop(now + 0.36);
   }
 
   private playFrostNova(ctx: AudioContext): void {
     const now = ctx.currentTime;
+    const out = this.getBus('sfx', ctx);
     // Crystalline ice harmonics
     const freqs = [1180, 1568, 2093, 2637];
     freqs.forEach((f, idx) => {
@@ -260,7 +349,7 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(0.065, t0 + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
 
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t0);
       osc.stop(t0 + 0.35);
     });
@@ -276,13 +365,14 @@ export class SoundEngine {
     nGain.gain.setValueAtTime(0.11, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
-    src.connect(hp).connect(nGain).connect(ctx.destination);
+    src.connect(hp).connect(nGain).connect(out);
     src.start(now);
     src.stop(now + 0.19);
   }
 
   private playFlameDash(ctx: AudioContext): void {
     const now = ctx.currentTime;
+    const out = this.getBus('sfx', ctx);
     const src = ctx.createBufferSource();
     src.buffer = this.getNoiseBuffer(ctx);
 
@@ -296,7 +386,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect(out);
     src.start(now);
     src.stop(now + 0.21);
 
@@ -313,7 +403,7 @@ export class SoundEngine {
     oGain.gain.setValueAtTime(0.055, now);
     oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
 
-    osc.connect(oFilter).connect(oGain).connect(ctx.destination);
+    osc.connect(oFilter).connect(oGain).connect(out);
     osc.start(now);
     osc.stop(now + 0.17);
   }
@@ -329,13 +419,14 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.12, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
 
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.getBus('sfx', ctx));
     osc.start(now);
     osc.stop(now + 0.1);
   }
 
   private playEnemyCrit(ctx: AudioContext): void {
     const now = ctx.currentTime;
+    const out = this.getBus('sfx', ctx);
     // Heavy impact thud
     const low = ctx.createOscillator();
     low.type = 'sawtooth';
@@ -350,7 +441,7 @@ export class SoundEngine {
     lowGain.gain.setValueAtTime(0.18, now);
     lowGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
 
-    low.connect(lpf).connect(lowGain).connect(ctx.destination);
+    low.connect(lpf).connect(lowGain).connect(out);
     low.start(now);
     low.stop(now + 0.15);
 
@@ -364,7 +455,7 @@ export class SoundEngine {
     pingGain.gain.setValueAtTime(0.08, now);
     pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
-    ping.connect(pingGain).connect(ctx.destination);
+    ping.connect(pingGain).connect(out);
     ping.start(now);
     ping.stop(now + 0.13);
   }
@@ -380,13 +471,14 @@ export class SoundEngine {
     gain.gain.setValueAtTime(isElite ? 0.22 : 0.13, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (isElite ? 0.36 : 0.19));
 
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.getBus('sfx', ctx));
     osc.start(now);
     osc.stop(now + (isElite ? 0.37 : 0.2));
   }
 
   private playLootDrop(ctx: AudioContext, rarity: ItemRarity): void {
     const now = ctx.currentTime;
+    const out = this.getBus('sfx', ctx);
     // PoE-inspired metallic chime; Rare/Unique drops play a rich ascending harmonic chord
     const notes =
       rarity === 'unique'
@@ -410,7 +502,7 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(peak, t0 + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
 
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t0);
       osc.stop(t0 + dur + 0.02);
     });
@@ -418,6 +510,7 @@ export class SoundEngine {
 
   private playGemChime(ctx: AudioContext, isDrop: boolean): void {
     const now = ctx.currentTime;
+    const out = this.getBus(isDrop ? 'sfx' : 'ui', ctx);
     const notes = isDrop ? [1046.5, 1318.5, 1567.98] : [659.25, 987.77];
     notes.forEach((freq, i) => {
       const t0 = now + i * 0.04;
@@ -430,7 +523,7 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(0.09, t0 + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
 
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t0);
       osc.stop(t0 + 0.32);
     });
@@ -447,13 +540,14 @@ export class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.14, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect(this.getBus('sfx', ctx));
     src.start(now);
     src.stop(now + 0.15);
   }
 
   private playShrineActivate(ctx: AudioContext): void {
     const now = ctx.currentTime;
+    const out = this.getBus('sfx', ctx);
     [392, 587.33, 783.99].forEach((freq, i) => {
       const t0 = now + i * 0.06;
       const osc = ctx.createOscillator();
@@ -463,7 +557,7 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.001, t0);
       gain.gain.linearRampToValueAtTime(0.1, t0 + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t0);
       osc.stop(t0 + 0.58);
     });
@@ -478,7 +572,7 @@ export class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.getBus('sfx', ctx));
     osc.start(now);
     osc.stop(now + 0.24);
   }
@@ -496,7 +590,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(0.12, now + 0.06);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-    osc.connect(filter).connect(gain).connect(ctx.destination);
+    osc.connect(filter).connect(gain).connect(this.getBus('sfx', ctx));
     osc.start(now);
     osc.stop(now + 0.4);
   }
@@ -510,13 +604,14 @@ export class SoundEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.32, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.getBus('sfx', ctx));
     osc.start(now);
     osc.stop(now + 0.52);
   }
 
   private playLevelUp(ctx: AudioContext): void {
     const now = ctx.currentTime;
+    const out = this.getBus('sfx', ctx);
     // Resonant dark-fantasy minor-to-fifth fanfare chord (D4 - A4 - D5 - F#5)
     const notes = [293.66, 440, 587.33, 739.99];
     notes.forEach((freq, idx) => {
@@ -530,7 +625,7 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(0.11, t0 + 0.03);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.72);
 
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t0);
       osc.stop(t0 + 0.75);
     });
@@ -550,7 +645,7 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.1, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.getBus('sfx', ctx));
     osc.start(now);
     osc.stop(now + 0.19);
   }
@@ -566,7 +661,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
 
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.getBus('ui', ctx));
     osc.start(now);
     osc.stop(now + 0.055);
   }

@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { getFogStateAtWorld } from '../game/dungeon';
 import { SUPPORT_GEMS } from '../game/gems';
+import type { GameSettings, ShadowQuality } from '../game/settings';
 import type {
   Enemy,
   GameState,
@@ -70,6 +71,10 @@ export class ThreeRenderer {
   private bloomPass: UnrealBloomPass | null = null;
   private usePostProcessing = false;
   private webglAvailable = true;
+  private shadowQuality: ShadowQuality = 'high';
+  private bloomEnabled = true;
+  private screenShakeEnabled = true;
+  private floatingCombatTextEnabled = true;
 
   private overlayCanvas: HTMLCanvasElement;
   private overlayCtx: CanvasRenderingContext2D;
@@ -156,6 +161,100 @@ export class ThreeRenderer {
 
     this.initThree();
     this.resize();
+  }
+
+  public setShadowQuality(quality: ShadowQuality): void {
+    this.shadowQuality = quality;
+    if (!this.webglAvailable || !this.renderer || !this.scene) return;
+
+    const dirLight = this.scene.userData.dirLight as THREE.DirectionalLight | undefined;
+    const prevEnabled = this.renderer.shadowMap.enabled;
+    const prevType = this.renderer.shadowMap.type;
+
+    if (quality === 'off') {
+      this.renderer.shadowMap.enabled = false;
+      if (dirLight) {
+        dirLight.castShadow = false;
+        if (dirLight.shadow.map) {
+          dirLight.shadow.map.dispose();
+          dirLight.shadow.map = null;
+        }
+      }
+    } else {
+      const targetSize = quality === 'low' ? 512 : 1024;
+      const targetType = quality === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = targetType;
+
+      if (dirLight) {
+        dirLight.castShadow = true;
+        const sizeChanged =
+          dirLight.shadow.mapSize.width !== targetSize ||
+          dirLight.shadow.mapSize.height !== targetSize;
+        if (sizeChanged) {
+          if (dirLight.shadow.map) {
+            dirLight.shadow.map.dispose();
+            dirLight.shadow.map = null;
+          }
+          dirLight.shadow.mapSize.width = targetSize;
+          dirLight.shadow.mapSize.height = targetSize;
+        }
+      }
+    }
+
+    this.renderer.shadowMap.needsUpdate = true;
+
+    if (prevEnabled !== this.renderer.shadowMap.enabled || prevType !== this.renderer.shadowMap.type) {
+      this.scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material) {
+          if (Array.isArray(obj.material)) {
+            for (const mat of obj.material) {
+              mat.needsUpdate = true;
+            }
+          } else {
+            obj.material.needsUpdate = true;
+          }
+        }
+      });
+    }
+  }
+
+  public setBloomEnabled(enabled: boolean): void {
+    this.bloomEnabled = enabled;
+  }
+
+  public setScreenShakeEnabled(enabled: boolean): void {
+    this.screenShakeEnabled = enabled;
+  }
+
+  public setFloatingCombatTextEnabled(enabled: boolean): void {
+    this.floatingCombatTextEnabled = enabled;
+  }
+
+  public applySettings(
+    settings: Pick<
+      GameSettings,
+      'shadowQuality' | 'bloomEnabled' | 'screenShakeEnabled' | 'floatingCombatTextEnabled'
+    >
+  ): void {
+    this.setShadowQuality(settings.shadowQuality);
+    this.setBloomEnabled(settings.bloomEnabled);
+    this.setScreenShakeEnabled(settings.screenShakeEnabled);
+    this.setFloatingCombatTextEnabled(settings.floatingCombatTextEnabled);
+  }
+
+  public getRenderSettings(): {
+    shadowQuality: ShadowQuality;
+    bloomEnabled: boolean;
+    screenShakeEnabled: boolean;
+    floatingCombatTextEnabled: boolean;
+  } {
+    return {
+      shadowQuality: this.shadowQuality,
+      bloomEnabled: this.bloomEnabled,
+      screenShakeEnabled: this.screenShakeEnabled,
+      floatingCombatTextEnabled: this.floatingCombatTextEnabled,
+    };
   }
 
   private initThree(): void {
@@ -1429,7 +1528,7 @@ export class ThreeRenderer {
       this.updateEntities(state);
       this.updateTransientVfxAndLights(state);
 
-      if (this.usePostProcessing && this.composer) {
+      if (this.bloomEnabled && this.usePostProcessing && this.composer) {
         try {
           this.composer.render();
         } catch {
@@ -1445,8 +1544,9 @@ export class ThreeRenderer {
   }
 
   private updateCamera(state: GameState): void {
-    const shakeX = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
-    const shakeZ = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
+    const shakeActive = this.screenShakeEnabled && state.shakeIntensity > 0;
+    const shakeX = shakeActive ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
+    const shakeZ = shakeActive ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
 
     const cx = state.camera.x + shakeX;
     const cz = state.camera.y + shakeZ;
@@ -2332,23 +2432,25 @@ export class ThreeRenderer {
     }
 
     // 5. Floating combat text
-    for (const ft of state.floatingTexts) {
-      const progress = ft.elapsed / Math.max(0.01, ft.duration);
-      const alpha = Math.max(0, 1 - Math.pow(progress, 1.8));
-      const pos = this.worldToScreen(ft.x, ft.y, 46 + progress * 34);
+    if (this.floatingCombatTextEnabled) {
+      for (const ft of state.floatingTexts) {
+        const progress = ft.elapsed / Math.max(0.01, ft.duration);
+        const alpha = Math.max(0, 1 - Math.pow(progress, 1.8));
+        const pos = this.worldToScreen(ft.x, ft.y, 46 + progress * 34);
 
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      const fontSize = Math.round(14 * ft.scale);
-      ctx.font = `700 ${fontSize}px "Cinzel", Georgia, serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3.2;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-      ctx.strokeText(ft.text, pos.x, pos.y);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, pos.x, pos.y);
-      ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const fontSize = Math.round(14 * ft.scale);
+        ctx.font = `700 ${fontSize}px "Cinzel", Georgia, serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.strokeText(ft.text, pos.x, pos.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, pos.x, pos.y);
+        ctx.restore();
+      }
     }
   }
 

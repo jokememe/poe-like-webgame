@@ -122,6 +122,11 @@ export const HUD_SVG_ICONS = {
       <path d="M7.5 3.5 L7.5 14.5 M12.5 5.5 L12.5 16.5" stroke="#c9a15a" stroke-width="1" opacity="0.65"/>
       <circle cx="10" cy="9.8" r="1.6" fill="#ff5a42"/>
     </svg>`,
+  settings: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M8.6 2.5 L11.4 2.5 L11.9 4.5 C12.5 4.7, 13.1 5, 13.6 5.4 L15.5 4.6 L16.9 7 L15.3 8.3 C15.4 8.9, 15.5 9.4, 15.5 10 C15.5 10.6, 15.4 11.1, 15.3 11.7 L16.9 13 L15.5 15.4 L13.6 14.6 C13.1 15, 12.5 15.3, 11.9 15.5 L11.4 17.5 L8.6 17.5 L8.1 15.5 C7.5 15.3, 6.9 15, 6.4 14.6 L4.5 15.4 L3.1 13 L4.7 11.7 C4.6 11.1, 4.5 10.6, 4.5 10 C4.5 9.4, 4.6 8.9, 4.7 8.3 L3.1 7 L4.5 4.6 L6.4 5.4 C6.9 5, 7.5 4.7, 8.1 4.5 Z" fill="#231c2c" stroke="#c9a15a" stroke-width="1.3" stroke-linejoin="round"/>
+      <circle cx="10" cy="10" r="2.6" fill="#e9c46a" stroke="#3a2c18" stroke-width="0.9"/>
+    </svg>`,
 };
 
 export const GLOBE_FILIGREE_SVG = `
