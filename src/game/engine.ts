@@ -18,6 +18,7 @@ import {
   generateBossLootItem,
   generateLootItem,
 } from './loot';
+import { isGroundGemVisible, isGroundLootVisible } from './lootFilter';
 import {
   ORIGIN_NODE_ID,
   PASSIVE_TREE_NODES,
@@ -99,6 +100,7 @@ export interface InputState {
   mouseLeftHeld: boolean;
   mouseRightHeld: boolean;
   shiftHeld: boolean;
+  lootClickHeld?: boolean;
 }
 
 const ELITE_PREFIXES = ['Grim', 'Ashen', 'Cursed', 'Dread', 'Blighted', 'Vile', 'Blood'];
@@ -213,6 +215,9 @@ export function createInitialGameState(seed?: number): GameState {
     hoveredEnemyId: null,
     hoveredLootId: null,
     hoveredGemId: null,
+    lootFilterPreset: 'all',
+    lootLabelsVisible: true,
+    lootAltPeek: false,
     world,
   };
 
@@ -543,22 +548,25 @@ export function pickupGroundGem(state: GameState, groundGemId: string): boolean 
 
 export function pickupNearestLoot(state: GameState): boolean {
   const { player, groundLoot, groundGems } = state;
-  let bestGemId: string | null = null;
-  let bestGemDist = 165;
-  for (const g of groundGems) {
-    const d = Math.hypot(g.x - player.x, g.y - player.y);
-    if (d < bestGemDist) {
-      bestGemDist = d;
-      bestGemId = g.id;
+  if (isGroundGemVisible(state)) {
+    let bestGemId: string | null = null;
+    let bestGemDist = 165;
+    for (const g of groundGems) {
+      const d = Math.hypot(g.x - player.x, g.y - player.y);
+      if (d < bestGemDist) {
+        bestGemDist = d;
+        bestGemId = g.id;
+      }
     }
-  }
-  if (bestGemId) {
-    return pickupGroundGem(state, bestGemId);
+    if (bestGemId) {
+      return pickupGroundGem(state, bestGemId);
+    }
   }
 
   let bestId: string | null = null;
   let bestDist = 165;
   for (const g of groundLoot) {
+    if (!isGroundLootVisible(g.item, state)) continue;
     const d = Math.hypot(g.x - player.x, g.y - player.y);
     if (d < bestDist) {
       bestDist = d;
@@ -1135,7 +1143,7 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
     const len = Math.hypot(dirX, dirY);
     dirX /= len;
     dirY /= len;
-  } else if (input.mouseLeftHeld && !input.shiftHeld && !state.hoveredLootId && !state.hoveredGemId) {
+  } else if (input.mouseLeftHeld && !input.shiftHeld && !player.pendingLootId && !input.lootClickHeld) {
     const dx = input.cursorWorld.x - player.x;
     const dy = input.cursorWorld.y - player.y;
     const dist = Math.hypot(dx, dy);

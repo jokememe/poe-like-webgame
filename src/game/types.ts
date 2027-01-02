@@ -38,6 +38,8 @@ export interface CharacterStats {
 
 export type ItemRarity = 'normal' | 'magic' | 'rare' | 'unique';
 
+export type LootFilterPreset = 'all' | 'magic' | 'rare' | 'unique';
+
 export type EquipmentSlot = 'weapon' | 'armor' | 'ring' | 'amulet';
 
 export interface ItemAffix {
@@ -513,5 +515,8 @@ export interface GameState {
   hoveredEnemyId: string | null;
   hoveredLootId: string | null;
   hoveredGemId: string | null;
+  lootFilterPreset: LootFilterPreset;
+  lootLabelsVisible: boolean;
+  lootAltPeek: boolean;
   world: WorldMap;
 }

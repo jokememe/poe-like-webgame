@@ -1,7 +1,8 @@
 import { SKILL_ORDER, SKILLS } from '../game/combat';
 import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
-import type { GameState, SkillId } from '../game/types';
+import { getLootFilterPresetLabel, LOOT_FILTER_PRESETS } from '../game/lootFilter';
+import type { GameState, LootFilterPreset, SkillId } from '../game/types';
 import {
   FLASK_SVG_ICONS,
   GLOBE_FILIGREE_SVG,
@@ -19,6 +20,7 @@ export interface HudCallbacks {
   onToggleMinimap: () => void;
   onToggleHelp: () => void;
   onToggleMute: () => void;
+  onSelectLootFilter: (preset: LootFilterPreset) => void;
   onRestart: () => void;
 }
 
@@ -58,6 +60,14 @@ export class HudView {
   private muteBtnEl!: HTMLButtonElement;
   private muteIconEl!: HTMLElement;
   private muteLabelEl!: HTMLElement;
+  private topRightEl!: HTMLElement;
+  private lootFilterWrapEl!: HTMLElement;
+  private lootFilterBtnEl!: HTMLButtonElement;
+  private lootFilterMenuEl!: HTMLElement;
+  private lootStatusPillEl!: HTMLElement;
+  private lootFilterOptionEls: Partial<Record<LootFilterPreset, HTMLButtonElement>> = {};
+  private lootFilterOpen = false;
+  private lastLootFilterKey = '';
   private skillEls: Record<
     SkillId,
     {
@@ -129,38 +139,66 @@ export class HudView {
       </div>
 
       <div class="hud-top-right">
-        <button id="btn-inventory" class="hud-nav-btn" type="button">
-          ${HUD_SVG_ICONS.inventory}
-          <span>Inventory</span>
-          <kbd>I</kbd>
-        </button>
-        <button id="btn-gems" class="hud-nav-btn" type="button">
-          ${HUD_SVG_ICONS.gems}
-          <span>Gems</span>
-          <kbd>K</kbd>
-          <span id="gem-count-badge" class="badge gem-badge">3</span>
-        </button>
-        <button id="btn-passives" class="hud-nav-btn" type="button">
-          ${HUD_SVG_ICONS.passives}
-          <span>Passives</span>
-          <kbd>P</kbd>
-          <span id="passive-points-badge" class="badge hidden">1</span>
-        </button>
-        <button id="btn-minimap" class="hud-nav-btn" type="button">
-          ${HUD_SVG_ICONS.map}
-          <span>Map</span>
-          <kbd>Tab</kbd>
-        </button>
-        <button id="btn-help" class="hud-nav-btn" type="button">
-          ${HUD_SVG_ICONS.help}
-          <span>Controls</span>
-          <kbd>H</kbd>
-        </button>
-        <button id="btn-mute" class="hud-nav-btn" type="button" aria-label="Toggle Audio" aria-pressed="false" title="Toggle Audio (M)">
-          <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
-          <span id="mute-label">Audio</span>
-          <kbd>M</kbd>
-        </button>
+        <div class="hud-top-right-row">
+          <button id="btn-inventory" class="hud-nav-btn" type="button">
+            ${HUD_SVG_ICONS.inventory}
+            <span>Inventory</span>
+            <kbd>I</kbd>
+          </button>
+          <button id="btn-gems" class="hud-nav-btn" type="button">
+            ${HUD_SVG_ICONS.gems}
+            <span>Gems</span>
+            <kbd>K</kbd>
+            <span id="gem-count-badge" class="badge gem-badge">3</span>
+          </button>
+          <button id="btn-passives" class="hud-nav-btn" type="button">
+            ${HUD_SVG_ICONS.passives}
+            <span>Passives</span>
+            <kbd>P</kbd>
+            <span id="passive-points-badge" class="badge hidden">1</span>
+          </button>
+          <button id="btn-minimap" class="hud-nav-btn" type="button">
+            ${HUD_SVG_ICONS.map}
+            <span>Map</span>
+            <kbd>Tab</kbd>
+          </button>
+          <button id="btn-help" class="hud-nav-btn" type="button">
+            ${HUD_SVG_ICONS.help}
+            <span>Controls</span>
+            <kbd>H</kbd>
+          </button>
+          <button id="btn-mute" class="hud-nav-btn" type="button" aria-label="Toggle Audio" aria-pressed="false" title="Toggle Audio (M)">
+            <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
+            <span id="mute-label">Audio</span>
+            <kbd>M</kbd>
+          </button>
+          <div id="loot-filter-wrap" class="loot-filter-wrap">
+            <button id="btn-loot-filter" class="hud-nav-btn loot-filter-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Loot Filter Preset (Support Gems always shown)">
+              ${HUD_SVG_ICONS.filter}
+              <span>Loot Filter</span>
+              ${HUD_SVG_ICONS.chevronDown}
+            </button>
+            <div id="loot-filter-menu" class="loot-filter-menu hidden" role="menu" aria-label="Loot Filter Presets">
+              ${LOOT_FILTER_PRESETS.map(
+                (preset) => `
+                  <button
+                    class="loot-filter-option"
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked="false"
+                    data-preset="${preset.id}"
+                  >
+                    <span>${preset.label}</span>
+                    <span class="loot-filter-check" aria-hidden="true">✓</span>
+                  </button>
+                `
+              ).join('')}
+            </div>
+          </div>
+        </div>
+        <div id="loot-status-pill" class="loot-status-pill" aria-live="polite">
+          Filter: <strong class="loot-status-preset">All</strong> · Z Toggle Labels · Hold Alt to Peek
+        </div>
       </div>
 
       <div class="hud-bottom">
@@ -252,13 +290,16 @@ export class HudView {
           </div>
           <div class="controls-grid">
             <div class="ctrl-row"><kbd>WASD / Arrows</kbd><span>Move Exile smoothly (isometric aligned)</span></div>
-            <div class="ctrl-row"><kbd>LMB / Hold</kbd><span>Move, loot, interact, or Cleave enemy</span></div>
+            <div class="ctrl-row"><kbd>LMB / Hold</kbd><span>Target enemy (combat priority), move, loot, or interact</span></div>
             <div class="ctrl-row"><kbd>Q / 1</kbd><span>Cleave — Melee arc, shatters barrels &amp; urns</span></div>
             <div class="ctrl-row"><kbd>RMB / 2</kbd><span>Fireball — Explosive projectile (link LMP/Chain)</span></div>
             <div class="ctrl-row"><kbd>E / 3</kbd><span>Frost Nova — Chilling AoE ring / Interact</span></div>
             <div class="ctrl-row"><kbd>Space / R / 4</kbd><span>Flame Dash — Blink + invulnerability frames</span></div>
             <div class="ctrl-row"><kbd>F / G</kbd><span>Drink Life / Mana Flask (refills on kills)</span></div>
-            <div class="ctrl-row"><kbd>Z</kbd><span>Quick-loot nearest ground item or Support Gem</span></div>
+            <div class="ctrl-row"><kbd>Z</kbd><span>Toggle ground loot labels on / off</span></div>
+            <div class="ctrl-row"><kbd>Alt (Hold)</kbd><span>Peek at all hidden &amp; filtered ground loot</span></div>
+            <div class="ctrl-row"><kbd>X</kbd><span>Quick-loot nearest visible ground item or Support Gem</span></div>
+            <div class="ctrl-row"><kbd>Loot Filter</kbd><span>Top-right preset (All, Magic+, Rare+, Unique+; Gems always shown)</span></div>
             <div class="ctrl-row"><kbd>Tab</kbd><span>Toggle translucent Overlay Minimap</span></div>
             <div class="ctrl-row"><kbd>K</kbd><span>Skill &amp; Support Gems Linking Panel</span></div>
             <div class="ctrl-row"><kbd>I</kbd><span>Inventory &amp; Equipment (hover to compare)</span></div>
@@ -303,6 +344,11 @@ export class HudView {
     this.muteBtnEl = root.querySelector('#btn-mute')!;
     this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
     this.muteLabelEl = root.querySelector('#mute-label')!;
+    this.topRightEl = root.querySelector('.hud-top-right')!;
+    this.lootFilterWrapEl = root.querySelector('#loot-filter-wrap')!;
+    this.lootFilterBtnEl = root.querySelector('#btn-loot-filter')!;
+    this.lootFilterMenuEl = root.querySelector('#loot-filter-menu')!;
+    this.lootStatusPillEl = root.querySelector('#loot-status-pill')!;
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
@@ -362,6 +408,43 @@ export class HudView {
       this.callbacks.onToggleHelp()
     );
     root.querySelector('#btn-restart')!.addEventListener('click', () => this.callbacks.onRestart());
+
+    this.lootFilterBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setLootFilterOpen(!this.lootFilterOpen);
+    });
+
+    for (const preset of LOOT_FILTER_PRESETS) {
+      const btn = this.lootFilterMenuEl.querySelector<HTMLButtonElement>(
+        `[data-preset="${preset.id}"]`
+      );
+      if (btn) {
+        this.lootFilterOptionEls[preset.id] = btn;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.callbacks.onSelectLootFilter(preset.id);
+          this.setLootFilterOpen(false);
+        });
+      }
+    }
+
+    document.addEventListener('mousedown', (e) => {
+      if (this.lootFilterOpen && !this.lootFilterWrapEl.contains(e.target as Node)) {
+        this.setLootFilterOpen(false);
+      }
+    });
+  }
+
+  public setLootFilterOpen(open: boolean): void {
+    this.lootFilterOpen = open;
+    this.lootFilterMenuEl.classList.toggle('hidden', !open);
+    this.lootFilterBtnEl.classList.toggle('is-open', open);
+    this.topRightEl.classList.toggle('is-filter-menu-open', open);
+    this.lootFilterBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  public isLootFilterOpen(): boolean {
+    return this.lootFilterOpen;
   }
 
   public setMuted(muted: boolean): void {
@@ -517,6 +600,32 @@ export class HudView {
       this.targetFillEl.style.width = `${pct}%`;
     } else {
       this.targetBarEl.classList.add('hidden');
+    }
+
+    // Loot filter dropdown & status pill sync (only mutate DOM when state changes)
+    const lootKey = `${state.lootFilterPreset}|${state.lootLabelsVisible ? 1 : 0}|${state.lootAltPeek ? 1 : 0}`;
+    if (lootKey !== this.lastLootFilterKey) {
+      this.lastLootFilterKey = lootKey;
+      const presetLabel = getLootFilterPresetLabel(state.lootFilterPreset);
+      for (const preset of LOOT_FILTER_PRESETS) {
+        const opt = this.lootFilterOptionEls[preset.id];
+        if (!opt) continue;
+        const active = preset.id === state.lootFilterPreset;
+        opt.classList.toggle('is-active', active);
+        opt.setAttribute('aria-checked', active ? 'true' : 'false');
+      }
+
+      const labelsHidden = !state.lootLabelsVisible && !state.lootAltPeek;
+      this.lootStatusPillEl.classList.toggle('is-hidden-labels', labelsHidden);
+      this.lootStatusPillEl.classList.toggle('is-peeking', state.lootAltPeek);
+
+      if (state.lootAltPeek) {
+        this.lootStatusPillEl.innerHTML = `<strong class="loot-status-peek">Peeking All Loot (Alt)</strong> · Filter: <strong class="loot-status-preset">${presetLabel}</strong>`;
+      } else if (labelsHidden) {
+        this.lootStatusPillEl.innerHTML = `<strong class="loot-status-alert">Labels Hidden (Z)</strong> · Filter: <strong class="loot-status-preset">${presetLabel}</strong> · Hold Alt to Peek`;
+      } else {
+        this.lootStatusPillEl.innerHTML = `Filter: <strong class="loot-status-preset">${presetLabel}</strong> · Z Toggle Labels · Hold Alt to Peek`;
+      }
     }
 
     // Death screen

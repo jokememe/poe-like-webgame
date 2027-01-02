@@ -122,6 +122,14 @@ export const HUD_SVG_ICONS = {
       <path d="M7.5 3.5 L7.5 14.5 M12.5 5.5 L12.5 16.5" stroke="#c9a15a" stroke-width="1" opacity="0.65"/>
       <circle cx="10" cy="9.8" r="1.6" fill="#ff5a42"/>
     </svg>`,
+  filter: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M3 4.5 H17 L12 10.4 V15.8 L8 14 V10.4 L3 4.5 Z" fill="#251d2e" stroke="#e9c46a" stroke-width="1.35" stroke-linejoin="round"/>
+    </svg>`,
+  chevronDown: `
+    <svg class="svg-icon chevron-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.2 6.2 L8 10 L11.8 6.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
 };
 
 export const GLOBE_FILIGREE_SVG = `

@@ -4,6 +4,12 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { getFogStateAtWorld } from '../game/dungeon';
 import { SUPPORT_GEMS } from '../game/gems';
+import {
+  isGroundGemMutedPeek,
+  isGroundGemVisible,
+  isGroundLootMutedPeek,
+  isGroundLootVisible,
+} from '../game/lootFilter';
 import type {
   Enemy,
   GameState,
@@ -2146,14 +2152,17 @@ export class ThreeRenderer {
 
     // 6. Ground Loot & Support Gem Vertical Glow Beams
     for (const g of state.groundLoot) {
+      if (!isGroundLootVisible(g.item, state)) continue;
+      const mutedPeek = isGroundLootMutedPeek(g.item, state);
       const style = RARITY_STYLES[g.item.rarity];
       const beamH = g.item.rarity === 'unique' ? 140 : g.item.rarity === 'rare' ? 110 : 62;
+      const baseOpacity = g.item.rarity === 'normal' ? 0.25 : 0.48;
       const beam = new THREE.Mesh(
         this.sharedCylGeo,
         new THREE.MeshBasicMaterial({
           color: style.beamHex,
           transparent: true,
-          opacity: g.item.rarity === 'normal' ? 0.25 : 0.48,
+          opacity: mutedPeek ? Math.min(0.18, baseOpacity * 0.45) : baseOpacity,
           depthWrite: false,
         })
       );
@@ -2162,21 +2171,24 @@ export class ThreeRenderer {
       this.transientGroup.add(beam);
     }
 
-    for (const gg of state.groundGems) {
-      const def = SUPPORT_GEMS[gg.gem.kind];
-      const hex = def.color === 'green' ? 0x49e082 : def.color === 'red' ? 0xff4d4d : 0x4da6ff;
-      const beam = new THREE.Mesh(
-        this.sharedCylGeo,
-        new THREE.MeshBasicMaterial({
-          color: hex,
-          transparent: true,
-          opacity: 0.62,
-          depthWrite: false,
-        })
-      );
-      beam.position.set(gg.x, 60, gg.y);
-      beam.scale.set(4, 120, 4);
-      this.transientGroup.add(beam);
+    if (isGroundGemVisible(state)) {
+      const gemMutedPeek = isGroundGemMutedPeek(state);
+      for (const gg of state.groundGems) {
+        const def = SUPPORT_GEMS[gg.gem.kind];
+        const hex = def.color === 'green' ? 0x49e082 : def.color === 'red' ? 0xff4d4d : 0x4da6ff;
+        const beam = new THREE.Mesh(
+          this.sharedCylGeo,
+          new THREE.MeshBasicMaterial({
+            color: hex,
+            transparent: true,
+            opacity: gemMutedPeek ? 0.26 : 0.62,
+            depthWrite: false,
+          })
+        );
+        beam.position.set(gg.x, 60, gg.y);
+        beam.scale.set(4, 120, 4);
+        this.transientGroup.add(beam);
+      }
     }
 
     // Turn off any unused skill lights
@@ -2263,6 +2275,11 @@ export class ThreeRenderer {
 
     ctx.font = '700 12px "Cinzel", Georgia, serif';
     for (const g of state.groundLoot) {
+      if (!isGroundLootVisible(g.item, state)) {
+        g.screenBounds = undefined;
+        continue;
+      }
+
       const pos = this.worldToScreen(g.x, g.y, 26);
       const style = RARITY_STYLES[g.item.rarity];
       const text = g.item.name;
@@ -2275,6 +2292,11 @@ export class ThreeRenderer {
       g.screenBounds = { x, y, w, h };
 
       const hovered = state.hoveredLootId === g.id;
+      const mutedPeek = isGroundLootMutedPeek(g.item, state);
+      ctx.save();
+      if (mutedPeek && !hovered) {
+        ctx.globalAlpha = 0.62;
+      }
       ctx.save();
       ctx.shadowColor = hovered ? 'rgba(255, 232, 168, 0.45)' : 'rgba(0, 0, 0, 0.85)';
       ctx.shadowBlur = hovered ? 12 : 7;
@@ -2297,10 +2319,18 @@ export class ThreeRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+      ctx.restore();
     }
 
     // 4. Ground Support Gem clickable labels
+    const gemsVisible = isGroundGemVisible(state);
+    const gemsMutedPeek = isGroundGemMutedPeek(state);
     for (const gg of state.groundGems) {
+      if (!gemsVisible) {
+        gg.screenBounds = undefined;
+        continue;
+      }
+
       const pos = this.worldToScreen(gg.x, gg.y, 28);
       const def = SUPPORT_GEMS[gg.gem.kind];
       const text = `◆ ${def.name} Support`;
@@ -2313,6 +2343,10 @@ export class ThreeRenderer {
 
       const border = def.color === 'green' ? '#49e082' : def.color === 'red' ? '#ff6464' : '#58a8ff';
       const hovered = state.hoveredGemId === gg.id;
+      ctx.save();
+      if (gemsMutedPeek && !hovered) {
+        ctx.globalAlpha = 0.65;
+      }
       ctx.save();
       ctx.shadowColor = hovered ? 'rgba(120, 230, 255, 0.5)' : 'rgba(0, 0, 0, 0.88)';
       ctx.shadowBlur = hovered ? 12 : 7;
@@ -2329,6 +2363,7 @@ export class ThreeRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+      ctx.restore();
     }
 
     // 5. Floating combat text
@@ -2384,6 +2419,7 @@ export function findLootAtScreenPos(
 ): GroundLoot | null {
   for (let i = state.groundLoot.length - 1; i >= 0; i--) {
     const g = state.groundLoot[i];
+    if (!isGroundLootVisible(g.item, state)) continue;
     const b = g.screenBounds;
     if (b && screenX >= b.x && screenX <= b.x + b.w && screenY >= b.y && screenY <= b.y + b.h) {
       return g;
@@ -2397,6 +2433,7 @@ export function findGemAtScreenPos(
   screenX: number,
   screenY: number
 ): GroundGem | null {
+  if (!isGroundGemVisible(state)) return null;
   for (let i = state.groundGems.length - 1; i >= 0; i--) {
     const g = state.groundGems[i];
     const b = g.screenBounds;
