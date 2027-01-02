@@ -44,19 +44,78 @@ function formatDelta(stat: StatKey, delta: number): string {
   return `${sign}${Math.round(delta)}`;
 }
 
+export const TOOLTIP_ID = 'arpg-tooltip';
+
+export type TooltipTarget =
+  | { x: number; y: number; trigger?: HTMLElement | null }
+  | { anchor: HTMLElement };
+
 export class TooltipController {
   private el: HTMLDivElement;
+  private activeTrigger: HTMLElement | null = null;
+  private hideTimer: number | null = null;
+  private pointerInsideTooltip = false;
 
   constructor(root: HTMLElement) {
     this.el = document.createElement('div');
+    this.el.id = TOOLTIP_ID;
+    this.el.setAttribute('role', 'tooltip');
     this.el.className = 'arpg-tooltip hidden';
+
+    this.el.addEventListener('mouseenter', () => {
+      this.pointerInsideTooltip = true;
+      this.clearHideTimer();
+    });
+    this.el.addEventListener('mouseleave', () => {
+      this.pointerInsideTooltip = false;
+      if (!this.isFocusedTriggerActive()) {
+        this.scheduleHide();
+      }
+    });
+
     root.appendChild(this.el);
+  }
+
+  public isVisible(): boolean {
+    return !this.el.classList.contains('hidden');
+  }
+
+  public isPointerInside(): boolean {
+    return this.pointerInsideTooltip;
+  }
+
+  public isFocusedTriggerActive(): boolean {
+    return (
+      this.activeTrigger !== null &&
+      typeof document !== 'undefined' &&
+      document.activeElement === this.activeTrigger
+    );
   }
 
   public showItem(
     item: Item,
     clientX: number,
     clientY: number,
+    hintText?: string,
+    equippedCompare?: Item | null,
+    trigger?: HTMLElement | null
+  ): void {
+    this.renderItemContent(item, hintText, equippedCompare);
+    this.present({ x: clientX, y: clientY, trigger });
+  }
+
+  public showItemForElement(
+    item: Item,
+    anchor: HTMLElement,
+    hintText?: string,
+    equippedCompare?: Item | null
+  ): void {
+    this.renderItemContent(item, hintText, equippedCompare);
+    this.present({ anchor });
+  }
+
+  private renderItemContent(
+    item: Item,
     hintText?: string,
     equippedCompare?: Item | null
   ): void {
@@ -112,13 +171,30 @@ export class TooltipController {
         ${hintText ? `<div class="tt-hint">${escapeHtml(hintText)}</div>` : ''}
       </div>
     `;
-    this.position(clientX, clientY);
   }
 
   public showSupportGem(
     gem: SupportGemDefinition,
     clientX: number,
     clientY: number,
+    hintText?: string,
+    trigger?: HTMLElement | null
+  ): void {
+    this.renderSupportGemContent(gem, hintText);
+    this.present({ x: clientX, y: clientY, trigger });
+  }
+
+  public showSupportGemForElement(
+    gem: SupportGemDefinition,
+    anchor: HTMLElement,
+    hintText?: string
+  ): void {
+    this.renderSupportGemContent(gem, hintText);
+    this.present({ anchor });
+  }
+
+  private renderSupportGemContent(
+    gem: SupportGemDefinition,
     hintText?: string
   ): void {
     const colorClass = gem.color === 'green' ? 'gem-tt-green' : gem.color === 'red' ? 'gem-tt-red' : 'gem-tt-blue';
@@ -136,13 +212,30 @@ export class TooltipController {
         ${hintText ? `<div class="tt-hint">${escapeHtml(hintText)}</div>` : ''}
       </div>
     `;
-    this.position(clientX, clientY);
   }
 
   public showSkill(
     skill: SkillDefinition,
     clientX: number,
     clientY: number,
+    eff?: EffectiveSkillStats,
+    trigger?: HTMLElement | null
+  ): void {
+    this.renderSkillContent(skill, eff);
+    this.present({ x: clientX, y: clientY, trigger });
+  }
+
+  public showSkillForElement(
+    skill: SkillDefinition,
+    anchor: HTMLElement,
+    eff?: EffectiveSkillStats
+  ): void {
+    this.renderSkillContent(skill, eff);
+    this.present({ anchor });
+  }
+
+  private renderSkillContent(
+    skill: SkillDefinition,
     eff?: EffectiveSkillStats
   ): void {
     const mana = eff ? eff.manaCost : skill.manaCost;
@@ -170,14 +263,14 @@ export class TooltipController {
         ${linkedHtml}
       </div>
     `;
-    this.position(clientX, clientY);
   }
 
   public showPassiveNode(
     node: PassiveNode,
     statusLabel: string,
     clientX: number,
-    clientY: number
+    clientY: number,
+    trigger?: HTMLElement | null
   ): void {
     const tierClass =
       node.tier === 'keystone'
@@ -198,29 +291,143 @@ export class TooltipController {
         <div class="tt-hint">${escapeHtml(statusLabel)}</div>
       </div>
     `;
-    this.position(clientX, clientY);
+    this.present({ x: clientX, y: clientY, trigger });
+  }
+
+  public scheduleHide(delayMs = 150): void {
+    this.clearHideTimer();
+    this.hideTimer = window.setTimeout(() => {
+      this.hideTimer = null;
+      if (!this.pointerInsideTooltip) {
+        this.hide();
+      }
+    }, delayMs);
   }
 
   public hide(): void {
+    this.clearHideTimer();
+    this.pointerInsideTooltip = false;
     this.el.classList.add('hidden');
+    this.setActiveTrigger(null);
+  }
+
+  public hideIfNotHovered(): void {
+    if (!this.pointerInsideTooltip) {
+      this.hide();
+    }
+  }
+
+  private clearHideTimer(): void {
+    if (this.hideTimer !== null) {
+      window.clearTimeout(this.hideTimer);
+      this.hideTimer = null;
+    }
+  }
+
+  private setActiveTrigger(trigger: HTMLElement | null): void {
+    if (this.activeTrigger && this.activeTrigger !== trigger) {
+      removeDescribedById(this.activeTrigger, TOOLTIP_ID);
+    }
+    this.activeTrigger = trigger;
+    if (this.activeTrigger) {
+      addDescribedById(this.activeTrigger, TOOLTIP_ID);
+    }
+  }
+
+  private present(target: TooltipTarget): void {
+    this.clearHideTimer();
+    this.el.classList.remove('hidden');
+
+    if ('anchor' in target) {
+      this.setActiveTrigger(target.anchor);
+      this.positionAnchor(target.anchor);
+    } else {
+      this.setActiveTrigger(target.trigger ?? null);
+      this.position(target.x, target.y);
+    }
   }
 
   private position(clientX: number, clientY: number): void {
-    this.el.classList.remove('hidden');
-    const pad = 16;
+    const pad = 12;
+    const margin = 8;
     const rect = this.el.getBoundingClientRect();
     let x = clientX + pad;
     let y = clientY + pad;
 
-    if (x + rect.width > window.innerWidth - 12) {
+    if (x + rect.width > window.innerWidth - margin) {
       x = clientX - rect.width - pad;
     }
-    if (y + rect.height > window.innerHeight - 12) {
+    if (y + rect.height > window.innerHeight - margin) {
       y = clientY - rect.height - pad;
     }
 
-    this.el.style.left = `${Math.max(8, x)}px`;
-    this.el.style.top = `${Math.max(8, y)}px`;
+    const clampedX = Math.max(margin, Math.min(x, Math.max(margin, window.innerWidth - rect.width - margin)));
+    const clampedY = Math.max(margin, Math.min(y, Math.max(margin, window.innerHeight - rect.height - margin)));
+
+    this.el.style.left = `${clampedX}px`;
+    this.el.style.top = `${clampedY}px`;
+  }
+
+  private positionAnchor(anchor: HTMLElement): void {
+    const gap = 10;
+    const margin = 8;
+    const anchorRect = anchor.getBoundingClientRect();
+    const ttRect = this.el.getBoundingClientRect();
+
+    let x: number;
+    let y: number;
+
+    const nearBottom = anchorRect.bottom > window.innerHeight - 160;
+    const inRightHalf = anchorRect.left + anchorRect.width / 2 > window.innerWidth * 0.5;
+
+    if (nearBottom) {
+      // Docked bottom controls (e.g., HUD skill bar): place above centered
+      x = anchorRect.left + anchorRect.width / 2 - ttRect.width / 2;
+      y = anchorRect.top - ttRect.height - gap;
+      if (y < margin) {
+        y = anchorRect.bottom + gap;
+      }
+    } else if (inRightHalf) {
+      // Right-docked side panels (Inventory, Gems): prefer placing to the left of the slot
+      x = anchorRect.left - ttRect.width - gap;
+      if (x < margin) {
+        x = anchorRect.right + gap;
+      }
+      y = anchorRect.top;
+    } else {
+      x = anchorRect.right + gap;
+      if (x + ttRect.width > window.innerWidth - margin) {
+        x = anchorRect.left - ttRect.width - gap;
+      }
+      y = anchorRect.top;
+    }
+
+    const clampedX = Math.max(margin, Math.min(x, Math.max(margin, window.innerWidth - ttRect.width - margin)));
+    const clampedY = Math.max(margin, Math.min(y, Math.max(margin, window.innerHeight - ttRect.height - margin)));
+
+    this.el.style.left = `${clampedX}px`;
+    this.el.style.top = `${clampedY}px`;
+  }
+}
+
+function addDescribedById(el: HTMLElement, id: string): void {
+  const existing = (el.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!existing.includes(id)) {
+    existing.push(id);
+    el.setAttribute('aria-describedby', existing.join(' '));
+  }
+}
+
+function removeDescribedById(el: HTMLElement, id: string): void {
+  const existing = (el.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/)
+    .filter((token) => token && token !== id);
+  if (existing.length > 0) {
+    el.setAttribute('aria-describedby', existing.join(' '));
+  } else {
+    el.removeAttribute('aria-describedby');
   }
 }
 

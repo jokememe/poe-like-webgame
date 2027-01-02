@@ -305,6 +305,7 @@ export class HudView {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `skill-slot skill-${skillId}`;
+      btn.setAttribute('aria-label', `${def.name} (${def.hotkey})`);
       btn.innerHTML = `
         <span class="skill-icon">${SKILL_SVG_ICONS[skillId]}</span>
         <span class="skill-mana">${def.manaCost > 0 ? def.manaCost : ''}</span>
@@ -316,9 +317,14 @@ export class HudView {
       btn.addEventListener('click', () => this.callbacks.onCastSkill(skillId));
       btn.addEventListener('mousemove', (e) => {
         const eff = this.latestState ? getEffectiveSkill(this.latestState, skillId) : undefined;
-        this.tooltip.showSkill(def, e.clientX, e.clientY, eff);
+        this.tooltip.showSkill(def, e.clientX, e.clientY, eff, btn);
       });
-      btn.addEventListener('mouseleave', () => this.tooltip.hide());
+      btn.addEventListener('mouseleave', () => this.tooltip.scheduleHide());
+      btn.addEventListener('focus', () => {
+        const eff = this.latestState ? getEffectiveSkill(this.latestState, skillId) : undefined;
+        this.tooltip.showSkillForElement(def, btn, eff);
+      });
+      btn.addEventListener('blur', () => this.tooltip.hideIfNotHovered());
       skillBar.appendChild(btn);
 
       this.skillEls[skillId] = {

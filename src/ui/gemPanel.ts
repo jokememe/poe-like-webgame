@@ -96,6 +96,16 @@ export class GemPanel {
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
 
+    let activeSocketKey: string | null = null;
+    let activeStashGemId: string | null = null;
+    if (typeof document !== 'undefined') {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && this.panelEl.contains(active)) {
+        activeSocketKey = active.dataset.gemSocket ?? null;
+        activeStashGemId = active.dataset.gemStash ?? null;
+      }
+    }
+
     const selectedGem: SupportGemItem | null =
       player.supportGems.find((g) => g.id === this.selectedGemId) ?? null;
 
@@ -158,7 +168,12 @@ export class GemPanel {
 
         const socketBtn = document.createElement('button');
         socketBtn.type = 'button';
+        socketBtn.dataset.gemSocket = `${skillId}:${idx}`;
         socketBtn.className = `gem-socket ${gemDef ? `filled gem-color-${gemDef.color}` : 'empty'} ${selectedGem && compatible ? 'can-accept' : ''}`;
+        socketBtn.setAttribute(
+          'aria-label',
+          `${def.name} Socket ${idx + 1}: ${gemDef ? gemDef.name : 'Empty'}`
+        );
         socketBtn.innerHTML = gemDef
           ? `<span class="gem-socket-abbr">${gemDef.shortName}</span>`
           : `<span class="gem-socket-plus">+</span>`;
@@ -179,10 +194,26 @@ export class GemPanel {
 
         socketBtn.addEventListener('mousemove', (e) => {
           if (gemDef) {
-            this.tooltip.showSupportGem(gemDef, e.clientX, e.clientY, 'Click to unsocket');
+            this.tooltip.showSupportGem(
+              gemDef,
+              e.clientX,
+              e.clientY,
+              'Click / Enter to unsocket',
+              socketBtn
+            );
           }
         });
-        socketBtn.addEventListener('mouseleave', () => this.tooltip.hide());
+        socketBtn.addEventListener('mouseleave', () => this.tooltip.scheduleHide());
+        socketBtn.addEventListener('focus', () => {
+          if (gemDef) {
+            this.tooltip.showSupportGemForElement(
+              gemDef,
+              socketBtn,
+              'Click / Enter to unsocket'
+            );
+          }
+        });
+        socketBtn.addEventListener('blur', () => this.tooltip.hideIfNotHovered());
 
         socketsRow.appendChild(socketBtn);
         if (idx < SOCKETS_PER_SKILL - 1) {
@@ -201,9 +232,13 @@ export class GemPanel {
       const def = SUPPORT_GEMS[gem.kind];
       const loc = findGemSocketLocation(player.skillLinks, gem.id);
       const isSelected = this.selectedGemId === gem.id;
+      const stashHint = loc
+        ? `Linked to ${SKILLS[loc.skillId].name} · Click / Enter to move`
+        : 'Click / Enter to select and socket';
 
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.dataset.gemStash = gem.id;
       btn.className = `gem-stash-item gem-color-${def.color} ${isSelected ? 'selected' : ''} ${loc ? 'socketed' : ''}`;
       btn.innerHTML = `
         <span class="gem-orb gem-orb-${def.color}"></span>
@@ -218,16 +253,25 @@ export class GemPanel {
         this.forceRender(state);
       });
       btn.addEventListener('mousemove', (e) =>
-        this.tooltip.showSupportGem(
-          def,
-          e.clientX,
-          e.clientY,
-          loc ? `Linked to ${SKILLS[loc.skillId].name} · Click to move` : 'Click to select and socket'
-        )
+        this.tooltip.showSupportGem(def, e.clientX, e.clientY, stashHint, btn)
       );
-      btn.addEventListener('mouseleave', () => this.tooltip.hide());
+      btn.addEventListener('mouseleave', () => this.tooltip.scheduleHide());
+      btn.addEventListener('focus', () =>
+        this.tooltip.showSupportGemForElement(def, btn, stashHint)
+      );
+      btn.addEventListener('blur', () => this.tooltip.hideIfNotHovered());
 
       this.stashGridEl.appendChild(btn);
+    }
+
+    if (activeSocketKey) {
+      this.skillsListEl
+        .querySelector<HTMLButtonElement>(`[data-gem-socket="${activeSocketKey}"]`)
+        ?.focus();
+    } else if (activeStashGemId) {
+      this.stashGridEl
+        .querySelector<HTMLButtonElement>(`[data-gem-stash="${activeStashGemId}"]`)
+        ?.focus();
     }
   }
 }
