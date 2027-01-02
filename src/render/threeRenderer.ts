@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getFogStateAtWorld } from '../game/dungeon';
 import { SUPPORT_GEMS } from '../game/gems';
 import type {
@@ -120,7 +121,14 @@ export class ThreeRenderer {
   // Entity rigs
   private playerRig!: EntityRig;
   private enemyRigs = new Map<string, EntityRig>();
-  private propMeshes = new Map<string, THREE.Object3D>();
+  private propInstances = new Map<
+    string,
+    {
+      broken: boolean;
+      entries: Array<{ mesh: THREE.InstancedMesh; index: number; matrix: THREE.Matrix4 }>;
+    }
+  >();
+  private readonly zeroScaleMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
   private shrineMeshes = new Map<
     string,
     { group: THREE.Group; crystal: THREE.Mesh; ring: THREE.Mesh; lightColor: number }
@@ -141,6 +149,10 @@ export class ThreeRenderer {
   private sharedConeGeo = new THREE.ConeGeometry(1, 1, 6);
   private sharedCleaveOuterGeo = new THREE.RingGeometry(0.62, 1.0, 26, 1, -Math.PI * 0.46, Math.PI * 0.92);
   private sharedCleaveInnerGeo = new THREE.RingGeometry(0.42, 0.72, 22, 1, -Math.PI * 0.4, Math.PI * 0.8);
+  private sharedDodecGeo = new THREE.DodecahedronGeometry(1, 0);
+  private sharedOctaGeo = new THREE.OctahedronGeometry(1, 0);
+  private sharedBowGeo = new THREE.TorusGeometry(12, 1.6, 6, 14, Math.PI);
+  private sharedPlaneGeo = new THREE.PlaneGeometry(1, 1);
   private sharedGeos = new Set<THREE.BufferGeometry>();
 
   constructor(
@@ -169,6 +181,10 @@ export class ThreeRenderer {
       this.sharedConeGeo,
       this.sharedCleaveOuterGeo,
       this.sharedCleaveInnerGeo,
+      this.sharedDodecGeo,
+      this.sharedOctaGeo,
+      this.sharedBowGeo,
+      this.sharedPlaneGeo,
     ]);
 
     try {
@@ -552,11 +568,31 @@ export class ThreeRenderer {
     };
   }
 
+  private createInstancedBatch(
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material | THREE.Material[],
+    matrices: THREE.Matrix4[],
+    castShadow = false,
+    receiveShadow = false
+  ): THREE.InstancedMesh | null {
+    if (matrices.length === 0) return null;
+    const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+    for (let i = 0; i < matrices.length; i++) {
+      mesh.setMatrixAt(i, matrices[i]);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.frustumCulled = false;
+    this.worldGroup.add(mesh);
+    return mesh;
+  }
+
   private rebuildWorld(state: GameState): void {
     this.builtWorldRef = state.world;
-    this.clearGroup(this.worldGroup);
+    this.clearGroup(this.worldGroup, true);
     this.brazierFlames = [];
-    this.propMeshes.clear();
+    this.propInstances.clear();
     this.shrineMeshes.clear();
     this.chestMeshes.clear();
     this.portalGroup = null;
@@ -564,6 +600,39 @@ export class ThreeRenderer {
 
     const { world } = state;
     const dungeon = world.dungeon;
+    const dummy = new THREE.Object3D();
+    const parentDummy = new THREE.Object3D();
+
+    const makeBoxMatrix = (
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number
+    ): THREE.Matrix4 => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      return dummy.matrix.clone();
+    };
+
+    const makePosMatrix = (x: number, y: number, z: number, rotX = 0): THREE.Matrix4 => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(rotX, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      return dummy.matrix.clone();
+    };
+
+    const makeContactShadowMatrix = (x: number, z: number, radius: number): THREE.Matrix4 => {
+      dummy.position.set(x, 0.55, z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.setScalar(radius);
+      dummy.updateMatrix();
+      return dummy.matrix.clone();
+    };
 
     // Floor plane covering entire world with PBR roughness & bump contrast
     const floorMat = new THREE.MeshStandardMaterial({
@@ -669,294 +738,419 @@ export class ThreeRenderer {
       roughness: 0.35,
     });
 
+    const wallBodyMatrices: THREE.Matrix4[] = [];
+    const wallTopMatrices: THREE.Matrix4[] = [];
+    const plinthMatrices: THREE.Matrix4[] = [];
+    const plinthCastShadowMatrices: THREE.Matrix4[] = [];
+    const pillarCastShadowMatrices: THREE.Matrix4[] = [];
+    const trimBoxMatrices: THREE.Matrix4[] = [];
+    const altarSlabMatrices: THREE.Matrix4[] = [];
+    const contactShadowMatrices: THREE.Matrix4[] = [];
+
     for (const obs of world.obstacles) {
+      const cx = obs.x + obs.w / 2;
+      const cz = obs.y + obs.h / 2;
       if (obs.kind === 'wall') {
         const h = 76;
-        const cx = obs.x + obs.w / 2;
-        const cz = obs.y + obs.h / 2;
-        const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(obs.w, h, obs.h),
-          [wallMat, wallMat, wallTopMat, wallTopMat, wallMat, wallMat]
-        );
-        mesh.position.set(cx, h / 2, cz);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.worldGroup.add(mesh);
-
+        wallBodyMatrices.push(makeBoxMatrix(cx, h / 2, cz, obs.w, h, obs.h));
+        dummy.position.set(cx, h + 0.05, cz);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(obs.w, obs.h, 1);
+        dummy.updateMatrix();
+        wallTopMatrices.push(dummy.matrix.clone());
         // Beveled wall-base plinth & top coping cap
-        const plinth = new THREE.Mesh(
-          new THREE.BoxGeometry(obs.w + 4, 9, obs.h + 4),
-          plinthMat
-        );
-        plinth.position.set(cx, 4.5, cz);
-        plinth.receiveShadow = true;
-        this.worldGroup.add(plinth);
-
-        const coping = new THREE.Mesh(
-          new THREE.BoxGeometry(obs.w + 3, 5, obs.h + 3),
-          plinthMat
-        );
-        coping.position.set(cx, h + 1.5, cz);
-        this.worldGroup.add(coping);
+        plinthMatrices.push(makeBoxMatrix(cx, 4.5, cz, obs.w + 4, 9, obs.h + 4));
+        plinthMatrices.push(makeBoxMatrix(cx, h + 1.5, cz, obs.w + 3, 5, obs.h + 3));
       } else if (obs.kind === 'pillar') {
         const h = 104;
-        const group = new THREE.Group();
-        const shaft = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.8, h, obs.h * 0.8), pillarMat);
-        shaft.position.y = h / 2;
-        shaft.castShadow = true;
-        shaft.receiveShadow = true;
-        group.add(shaft);
-
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.06, 10, obs.h * 1.06), plinthMat);
-        plinth.position.y = 5;
-        plinth.receiveShadow = true;
-        group.add(plinth);
-
-        const baseTrim = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.94, 6, obs.h * 0.94), trimMat);
-        baseTrim.position.y = 13;
-        group.add(baseTrim);
-
-        const capTrim = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.96, 6, obs.h * 0.96), trimMat);
-        capTrim.position.y = h - 2;
-        group.add(capTrim);
-
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.08, 9, obs.h * 1.08), plinthMat);
-        cap.position.y = h + 5;
-        group.add(cap);
-
-        group.add(this.createContactShadow(Math.max(obs.w, obs.h) * 0.82, 0.72));
-        group.position.set(obs.x + obs.w / 2, 0, obs.y + obs.h / 2);
-        this.worldGroup.add(group);
+        pillarCastShadowMatrices.push(makeBoxMatrix(cx, h / 2, cz, obs.w * 0.8, h, obs.h * 0.8));
+        plinthMatrices.push(makeBoxMatrix(cx, 5, cz, obs.w * 1.06, 10, obs.h * 1.06));
+        trimBoxMatrices.push(makeBoxMatrix(cx, 13, cz, obs.w * 0.94, 6, obs.h * 0.94));
+        trimBoxMatrices.push(makeBoxMatrix(cx, h - 2, cz, obs.w * 0.96, 6, obs.h * 0.96));
+        plinthMatrices.push(makeBoxMatrix(cx, h + 5, cz, obs.w * 1.08, 9, obs.h * 1.08));
+        contactShadowMatrices.push(makeContactShadowMatrix(cx, cz, Math.max(obs.w, obs.h) * 0.82));
       } else if (obs.kind === 'altar') {
-        const group = new THREE.Group();
-        const dais = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.12, 8, obs.h * 1.12), plinthMat);
-        dais.position.y = 4;
-        dais.receiveShadow = true;
-        group.add(dais);
-
-        const body = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.94, 28, obs.h * 0.94), pillarMat);
-        body.position.y = 22;
-        body.castShadow = true;
-        body.receiveShadow = true;
-        group.add(body);
-
-        const collar = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.02, 4, obs.h * 1.02), trimMat);
-        collar.position.y = 37;
-        group.add(collar);
-
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.74, 3.5, obs.h * 0.54), altarGlowMat);
-        slab.position.y = 40;
-        group.add(slab);
-
-        group.add(this.createContactShadow(Math.max(obs.w, obs.h) * 0.85, 0.72));
-        group.position.set(obs.x + obs.w / 2, 0, obs.y + obs.h / 2);
-        this.worldGroup.add(group);
+        plinthMatrices.push(makeBoxMatrix(cx, 4, cz, obs.w * 1.12, 8, obs.h * 1.12));
+        pillarCastShadowMatrices.push(makeBoxMatrix(cx, 22, cz, obs.w * 0.94, 28, obs.h * 0.94));
+        trimBoxMatrices.push(makeBoxMatrix(cx, 37, cz, obs.w * 1.02, 4, obs.h * 1.02));
+        altarSlabMatrices.push(makeBoxMatrix(cx, 40, cz, obs.w * 0.74, 3.5, obs.h * 0.54));
+        contactShadowMatrices.push(makeContactShadowMatrix(cx, cz, Math.max(obs.w, obs.h) * 0.85));
       }
     }
 
     // 3D Doorway Archways between rooms with plinths & keystone crest
     if (dungeon) {
+      const span = 188;
+      const pillarH = 92;
+      const pushArchBox = (
+        target: THREE.Matrix4[],
+        lx: number,
+        ly: number,
+        lz: number,
+        sx: number,
+        sy: number,
+        sz: number
+      ) => {
+        const localMat = makeBoxMatrix(lx, ly, lz, sx, sy, sz);
+        target.push(new THREE.Matrix4().multiplyMatrices(parentDummy.matrix, localMat));
+      };
+
       for (const arch of dungeon.archways) {
-        const archGroup = new THREE.Group();
-        const span = 188;
-        const pillarH = 92;
-        const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(20, pillarH, 24), pillarMat);
-        leftJamb.position.set(-span / 2, pillarH / 2, 0);
-        leftJamb.castShadow = true;
-        const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(20, pillarH, 24), pillarMat);
-        rightJamb.position.set(span / 2, pillarH / 2, 0);
-        rightJamb.castShadow = true;
+        parentDummy.position.set(arch.x, 0, arch.y);
+        parentDummy.rotation.set(0, arch.orientation === 'vertical' ? Math.PI / 2 : 0, 0);
+        parentDummy.scale.set(1, 1, 1);
+        parentDummy.updateMatrix();
 
-        const leftBase = new THREE.Mesh(new THREE.BoxGeometry(26, 12, 30), plinthMat);
-        leftBase.position.set(-span / 2, 6, 0);
-        const rightBase = new THREE.Mesh(new THREE.BoxGeometry(26, 12, 30), plinthMat);
-        rightBase.position.set(span / 2, 6, 0);
-
-        const lintel = new THREE.Mesh(new THREE.BoxGeometry(span + 32, 16, 28), plinthMat);
-        lintel.position.set(0, pillarH + 6, 0);
-        lintel.castShadow = true;
-        const lintelTrim = new THREE.Mesh(new THREE.BoxGeometry(span + 26, 5, 30), trimMat);
-        lintelTrim.position.set(0, pillarH - 2, 0);
-        const keystone = new THREE.Mesh(new THREE.BoxGeometry(22, 24, 32), trimMat);
-        keystone.position.set(0, pillarH + 8, 0);
-
-        archGroup.add(leftJamb, rightJamb, leftBase, rightBase, lintel, lintelTrim, keystone);
-        archGroup.position.set(arch.x, 0, arch.y);
-        if (arch.orientation === 'vertical') {
-          archGroup.rotation.y = Math.PI / 2;
-        }
-        this.worldGroup.add(archGroup);
+        pushArchBox(pillarCastShadowMatrices, -span / 2, pillarH / 2, 0, 20, pillarH, 24);
+        pushArchBox(pillarCastShadowMatrices, span / 2, pillarH / 2, 0, 20, pillarH, 24);
+        pushArchBox(plinthMatrices, -span / 2, 6, 0, 26, 12, 30);
+        pushArchBox(plinthMatrices, span / 2, 6, 0, 26, 12, 30);
+        pushArchBox(plinthCastShadowMatrices, 0, pillarH + 6, 0, span + 32, 16, 28);
+        pushArchBox(trimBoxMatrices, 0, pillarH - 2, 0, span + 26, 5, 30);
+        pushArchBox(trimBoxMatrices, 0, pillarH + 8, 0, 22, 24, 32);
       }
     }
 
-    // 3D Wrought-Iron Braziers with dual-layer glowing flames & contact shadows
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x26222c, roughness: 0.42, metalness: 0.82 });
-    const emberBedMat = new THREE.MeshStandardMaterial({
-      color: 0xff5a1f,
-      emissive: 0xff4210,
-      emissiveIntensity: 1.6,
-      roughness: 0.6,
-    });
-    for (const b of world.braziers) {
-      const group = new THREE.Group();
-      const baseFoot = new THREE.Mesh(new THREE.CylinderGeometry(14, 17, 6, 8), ironMat);
-      baseFoot.position.y = 3;
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(7, 11, 30, 8), ironMat);
-      stand.position.y = 19;
-      stand.castShadow = true;
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(19, 10, 12, 8), ironMat);
-      bowl.position.y = 37;
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(18.5, 2.2, 6, 12), trimMat);
-      rim.rotation.x = Math.PI / 2;
-      rim.position.y = 43;
-      const embers = new THREE.Mesh(new THREE.CylinderGeometry(15, 13, 3, 8), emberBedMat);
-      embers.position.y = 42.5;
+    // Commit instanced structural geometry batches (structural silhouettes cast shadows)
+    this.createInstancedBatch(this.sharedBoxGeo, wallMat, wallBodyMatrices, true, true);
+    this.createInstancedBatch(this.sharedPlaneGeo, wallTopMat, wallTopMatrices, false, false);
+    this.createInstancedBatch(this.sharedBoxGeo, plinthMat, plinthMatrices, false, true);
+    this.createInstancedBatch(this.sharedBoxGeo, plinthMat, plinthCastShadowMatrices, true, true);
+    this.createInstancedBatch(this.sharedBoxGeo, pillarMat, pillarCastShadowMatrices, true, true);
+    this.createInstancedBatch(this.sharedBoxGeo, trimMat, trimBoxMatrices, false, false);
+    this.createInstancedBatch(this.sharedBoxGeo, altarGlowMat, altarSlabMatrices, false, false);
 
-      const colorHex = b.color ? parseInt(b.color.replace('#', ''), 16) : 0xff8c38;
-      const flameMat = new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.86,
+    // 3D Wrought-Iron Braziers with instanced static bodies & animated dual-layer flames
+    if (world.braziers.length > 0) {
+      const ironMat = new THREE.MeshStandardMaterial({ color: 0x26222c, roughness: 0.42, metalness: 0.82 });
+      const emberBedMat = new THREE.MeshStandardMaterial({
+        color: 0xff5a1f,
+        emissive: 0xff4210,
+        emissiveIntensity: 1.6,
+        roughness: 0.6,
       });
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(11, 26, 7), flameMat);
-      flame.position.y = 53;
 
+      const brazierMatrices: THREE.Matrix4[] = [];
+      const rimMatrices: THREE.Matrix4[] = [];
+      const emberMatrices: THREE.Matrix4[] = [];
+
+      const outerFlameGeo = new THREE.ConeGeometry(11, 26, 7);
+      const innerFlameGeo = new THREE.ConeGeometry(5.5, 16, 6);
       const innerFlameMat = new THREE.MeshBasicMaterial({ color: 0xfff0b8 });
-      const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(5.5, 16, 6), innerFlameMat);
-      innerFlame.position.y = 49;
+      const flameMatsByColor = new Map<number, THREE.MeshBasicMaterial>();
+      const flamesGroup = new THREE.Group();
 
-      group.add(
-        baseFoot,
-        stand,
-        bowl,
-        rim,
-        embers,
-        flame,
-        innerFlame,
-        this.createContactShadow(26, 0.78)
-      );
-      group.position.set(b.x, 0, b.y);
-      this.worldGroup.add(group);
-      this.brazierFlames.push({
-        mesh: flame,
-        innerMesh: innerFlame,
-        x: b.x,
-        y: b.y,
-        phase: b.phase,
-        color: colorHex,
-      });
-    }
+      for (const b of world.braziers) {
+        brazierMatrices.push(makePosMatrix(b.x, 0, b.y));
+        rimMatrices.push(makePosMatrix(b.x, 43, b.y, Math.PI / 2));
+        emberMatrices.push(makePosMatrix(b.x, 42.5, b.y));
+        contactShadowMatrices.push(makeContactShadowMatrix(b.x, b.y, 26));
 
-    // Destructible Barrels & Bone Urns with contact shadows
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.82, metalness: 0.08 });
-    const bandMat = new THREE.MeshStandardMaterial({ color: 0x3f3c48, roughness: 0.42, metalness: 0.78 });
-    const urnMat = new THREE.MeshStandardMaterial({ color: 0x9c9284, roughness: 0.68, metalness: 0.14 });
-    for (const prop of state.destructibles) {
-      const group = new THREE.Group();
-      if (prop.kind === 'barrel') {
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(13, 12, 28, 10), woodMat);
-        body.position.y = 14;
-        body.castShadow = true;
-        const band1 = new THREE.Mesh(new THREE.CylinderGeometry(13.6, 13.6, 3, 10), bandMat);
-        band1.position.y = 8;
-        const band2 = new THREE.Mesh(new THREE.CylinderGeometry(13.6, 13.6, 3, 10), bandMat);
-        band2.position.y = 20;
-        const lidRim = new THREE.Mesh(new THREE.TorusGeometry(12.2, 1.2, 6, 12), bandMat);
-        lidRim.rotation.x = Math.PI / 2;
-        lidRim.position.y = 28;
-        group.add(body, band1, band2, lidRim, this.createContactShadow(20, 0.75));
-      } else {
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 8, 22, 10), urnMat);
-        base.position.y = 11;
-        base.castShadow = true;
-        const collar = new THREE.Mesh(new THREE.TorusGeometry(8.2, 1.4, 6, 12), trimMat);
-        collar.rotation.x = Math.PI / 2;
-        collar.position.y = 21.5;
-        const neck = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 8.5, 8, 10), urnMat);
-        neck.position.y = 25;
-        group.add(base, collar, neck, this.createContactShadow(18, 0.72));
+        const colorHex = b.color ? parseInt(b.color.replace('#', ''), 16) : 0xff8c38;
+        let flameMat = flameMatsByColor.get(colorHex);
+        if (!flameMat) {
+          flameMat = new THREE.MeshBasicMaterial({
+            color: colorHex,
+            transparent: true,
+            opacity: 0.86,
+          });
+          flameMatsByColor.set(colorHex, flameMat);
+        }
+
+        const flame = new THREE.Mesh(outerFlameGeo, flameMat);
+        flame.position.set(b.x, 53, b.y);
+        const innerFlame = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+        innerFlame.position.set(b.x, 49, b.y);
+        flamesGroup.add(flame, innerFlame);
+
+        this.brazierFlames.push({
+          mesh: flame,
+          innerMesh: innerFlame,
+          x: b.x,
+          y: b.y,
+          phase: b.phase,
+          color: colorHex,
+        });
       }
-      group.position.set(prop.x, 0, prop.y);
-      this.worldGroup.add(group);
-      this.propMeshes.set(prop.id, group);
+
+      const footPart = new THREE.CylinderGeometry(14, 17, 6, 8).translate(0, 3, 0);
+      const standPart = new THREE.CylinderGeometry(7, 11, 30, 8).translate(0, 19, 0);
+      const bowlPart = new THREE.CylinderGeometry(19, 10, 12, 8).translate(0, 37, 0);
+      const brazierIronGeo = mergeGeometries([footPart, standPart, bowlPart]);
+      footPart.dispose();
+      standPart.dispose();
+      bowlPart.dispose();
+
+      this.createInstancedBatch(brazierIronGeo, ironMat, brazierMatrices, false, false);
+      this.createInstancedBatch(new THREE.TorusGeometry(18.5, 2.2, 6, 12), trimMat, rimMatrices, false, false);
+      this.createInstancedBatch(new THREE.CylinderGeometry(15, 13, 3, 8), emberBedMat, emberMatrices, false, false);
+      this.worldGroup.add(flamesGroup);
     }
 
-    // Interactive Shrines with orbiting rune ring & contact shadow
-    for (const shrine of state.shrines) {
-      const group = new THREE.Group();
-      const stepBase = new THREE.Mesh(new THREE.CylinderGeometry(24, 29, 8, 8), plinthMat);
-      stepBase.position.y = 4;
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(19, 23, 14, 8), pillarMat);
-      base.position.y = 14;
-      base.castShadow = true;
-      const trim = new THREE.Mesh(new THREE.CylinderGeometry(21, 21, 4, 8), trimMat);
-      trim.position.y = 22;
+    // Destructible Barrels & Bone Urns with per-prop instance tracking
+    const barrelMatrices: THREE.Matrix4[] = [];
+    const urnMatrices: THREE.Matrix4[] = [];
+    const urnCollarMatrices: THREE.Matrix4[] = [];
 
-      const lightColor =
-        shrine.kind === 'frenzy' ? 0x52d6ff : shrine.kind === 'brutality' ? 0xff7038 : 0x52e088;
-      const crystalMat = new THREE.MeshStandardMaterial({
-        color: lightColor,
-        emissive: lightColor,
-        emissiveIntensity: 1.8,
-        roughness: 0.16,
-        metalness: 0.2,
-      });
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(14, 0), crystalMat);
-      crystal.position.y = 50;
+    const barrelPropRefs: Array<{
+      id: string;
+      broken: boolean;
+      idx: number;
+      shadowIdx: number;
+    }> = [];
+    const urnPropRefs: Array<{
+      id: string;
+      broken: boolean;
+      idx: number;
+      shadowIdx: number;
+    }> = [];
 
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: lightColor,
-        transparent: true,
-        opacity: 0.75,
-        side: THREE.DoubleSide,
-      });
-      const ring = new THREE.Mesh(new THREE.RingGeometry(20, 23, 28), ringMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 32;
-
-      group.add(stepBase, base, trim, crystal, ring, this.createContactShadow(34, 0.8));
-      group.position.set(shrine.x, 0, shrine.y);
-      this.worldGroup.add(group);
-      this.shrineMeshes.set(shrine.id, { group, crystal, ring, lightColor });
+    for (const prop of state.destructibles) {
+      if (prop.kind === 'barrel') {
+        const idx = barrelMatrices.length;
+        barrelMatrices.push(makePosMatrix(prop.x, 0, prop.y));
+        const shadowIdx = contactShadowMatrices.length;
+        contactShadowMatrices.push(makeContactShadowMatrix(prop.x, prop.y, 20));
+        barrelPropRefs.push({
+          id: prop.id,
+          broken: prop.broken,
+          idx,
+          shadowIdx,
+        });
+      } else {
+        const idx = urnMatrices.length;
+        urnMatrices.push(makePosMatrix(prop.x, 0, prop.y));
+        urnCollarMatrices.push(makePosMatrix(prop.x, 21.5, prop.y, Math.PI / 2));
+        const shadowIdx = contactShadowMatrices.length;
+        contactShadowMatrices.push(makeContactShadowMatrix(prop.x, prop.y, 18));
+        urnPropRefs.push({
+          id: prop.id,
+          broken: prop.broken,
+          idx,
+          shadowIdx,
+        });
+      }
     }
 
-    // Treasure Chests with iron straps, golden clasp & contact shadow
-    for (const chest of state.chests) {
-      const group = new THREE.Group();
-      const chestMat = new THREE.MeshStandardMaterial({
-        color: chest.isRare ? 0x6e4418 : 0x4d3422,
+    let barrelBodyBatch: THREE.InstancedMesh | null = null;
+    let barrelIronBatch: THREE.InstancedMesh | null = null;
+    if (barrelMatrices.length > 0) {
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.82, metalness: 0.08 });
+      const bandMat = new THREE.MeshStandardMaterial({ color: 0x3f3c48, roughness: 0.42, metalness: 0.78 });
+      const barrelBodyGeo = new THREE.CylinderGeometry(13, 12, 28, 10).translate(0, 14, 0);
+      const band1Part = new THREE.CylinderGeometry(13.6, 13.6, 3, 10).translate(0, 8, 0);
+      const band2Part = new THREE.CylinderGeometry(13.6, 13.6, 3, 10).translate(0, 20, 0);
+      const lidRimPart = new THREE.TorusGeometry(12.2, 1.2, 6, 12).rotateX(Math.PI / 2).translate(0, 28, 0);
+      const barrelIronGeo = mergeGeometries([band1Part, band2Part, lidRimPart]);
+      band1Part.dispose();
+      band2Part.dispose();
+      lidRimPart.dispose();
+
+      barrelBodyBatch = this.createInstancedBatch(barrelBodyGeo, woodMat, barrelMatrices, false, false);
+      barrelIronBatch = this.createInstancedBatch(barrelIronGeo, bandMat, barrelMatrices, false, false);
+    }
+
+    let urnBodyBatch: THREE.InstancedMesh | null = null;
+    let urnCollarBatch: THREE.InstancedMesh | null = null;
+    if (urnMatrices.length > 0) {
+      const urnMat = new THREE.MeshStandardMaterial({ color: 0x9c9284, roughness: 0.68, metalness: 0.14 });
+      const urnBasePart = new THREE.CylinderGeometry(11.5, 8, 22, 10).translate(0, 11, 0);
+      const urnNeckPart = new THREE.CylinderGeometry(7.5, 8.5, 8, 10).translate(0, 25, 0);
+      const urnBodyGeo = mergeGeometries([urnBasePart, urnNeckPart]);
+      urnBasePart.dispose();
+      urnNeckPart.dispose();
+
+      urnBodyBatch = this.createInstancedBatch(urnBodyGeo, urnMat, urnMatrices, false, false);
+      urnCollarBatch = this.createInstancedBatch(
+        new THREE.TorusGeometry(8.2, 1.4, 6, 12),
+        trimMat,
+        urnCollarMatrices,
+        false,
+        false
+      );
+    }
+
+    // Interactive Shrines: instanced pedestals + dynamic orbiting crystal & rune ring
+    if (state.shrines.length > 0) {
+      const stepBaseMatrices: THREE.Matrix4[] = [];
+      const baseMatrices: THREE.Matrix4[] = [];
+      const trimMatrices: THREE.Matrix4[] = [];
+      const crystalGeo = new THREE.OctahedronGeometry(14, 0);
+      const ringGeo = new THREE.RingGeometry(20, 23, 28);
+      const shrinesGroup = new THREE.Group();
+
+      for (const shrine of state.shrines) {
+        stepBaseMatrices.push(makePosMatrix(shrine.x, 4, shrine.y));
+        baseMatrices.push(makePosMatrix(shrine.x, 14, shrine.y));
+        trimMatrices.push(makePosMatrix(shrine.x, 22, shrine.y));
+        contactShadowMatrices.push(makeContactShadowMatrix(shrine.x, shrine.y, 34));
+
+        const group = new THREE.Group();
+        const lightColor =
+          shrine.kind === 'frenzy' ? 0x52d6ff : shrine.kind === 'brutality' ? 0xff7038 : 0x52e088;
+        const crystalMat = new THREE.MeshStandardMaterial({
+          color: lightColor,
+          emissive: lightColor,
+          emissiveIntensity: 1.8,
+          roughness: 0.16,
+          metalness: 0.2,
+        });
+        const crystal = new THREE.Mesh(crystalGeo, crystalMat);
+        crystal.position.y = 50;
+
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: lightColor,
+          transparent: true,
+          opacity: 0.75,
+          side: THREE.DoubleSide,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 32;
+
+        group.add(crystal, ring);
+        group.position.set(shrine.x, 0, shrine.y);
+        shrinesGroup.add(group);
+        this.shrineMeshes.set(shrine.id, { group, crystal, ring, lightColor });
+      }
+
+      this.createInstancedBatch(new THREE.CylinderGeometry(24, 29, 8, 8), plinthMat, stepBaseMatrices, false, false);
+      this.createInstancedBatch(new THREE.CylinderGeometry(19, 23, 14, 8), pillarMat, baseMatrices, false, false);
+      this.createInstancedBatch(new THREE.CylinderGeometry(21, 21, 4, 8), trimMat, trimMatrices, false, false);
+      this.worldGroup.add(shrinesGroup);
+    }
+
+    // Treasure Chests: instanced bases/straps/clasps + dynamic lid pivots
+    if (state.chests.length > 0) {
+      const chestCommonMat = new THREE.MeshStandardMaterial({
+        color: 0x4d3422,
         roughness: 0.65,
         metalness: 0.15,
       });
-      const metalMat = new THREE.MeshStandardMaterial({
-        color: chest.isRare ? 0xf0be54 : 0x7c808c,
-        emissive: chest.isRare ? 0x6e480a : 0x000000,
-        emissiveIntensity: chest.isRare ? 0.55 : 0,
+      const chestRareMat = new THREE.MeshStandardMaterial({
+        color: 0x6e4418,
+        roughness: 0.65,
+        metalness: 0.15,
+      });
+      const metalCommonMat = new THREE.MeshStandardMaterial({
+        color: 0x7c808c,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
         roughness: 0.28,
         metalness: 0.86,
       });
-      const box = new THREE.Mesh(new THREE.BoxGeometry(36, 20, 24), chestMat);
-      box.position.y = 10;
-      box.castShadow = true;
-      const strapL = new THREE.Mesh(new THREE.BoxGeometry(4, 21, 25.2), metalMat);
-      strapL.position.set(-12, 10, 0);
-      const strapR = new THREE.Mesh(new THREE.BoxGeometry(4, 21, 25.2), metalMat);
-      strapR.position.set(12, 10, 0);
-      const clasp = new THREE.Mesh(new THREE.BoxGeometry(8, 9, 26), metalMat);
-      clasp.position.y = 14;
+      const metalRareMat = new THREE.MeshStandardMaterial({
+        color: 0xf0be54,
+        emissive: 0x6e480a,
+        emissiveIntensity: 0.55,
+        roughness: 0.28,
+        metalness: 0.86,
+      });
 
-      const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, 20, -12);
-      const lid = new THREE.Mesh(new THREE.BoxGeometry(38, 10, 26), chestMat);
-      lid.position.set(0, 4, 12);
-      const lidBand = new THREE.Mesh(new THREE.BoxGeometry(40, 3.5, 27.5), metalMat);
-      lidBand.position.set(0, 6, 12);
-      lidPivot.add(lid, lidBand);
+      const commonBoxMatrices: THREE.Matrix4[] = [];
+      const commonMetalMatrices: THREE.Matrix4[] = [];
+      const rareBoxMatrices: THREE.Matrix4[] = [];
+      const rareMetalMatrices: THREE.Matrix4[] = [];
+      const chestLidsGroup = new THREE.Group();
 
-      group.add(box, strapL, strapR, clasp, lidPivot, this.createContactShadow(28, 0.8));
-      group.position.set(chest.x, 0, chest.y);
-      this.worldGroup.add(group);
-      this.chestMeshes.set(chest.id, { group, lid: lidPivot });
+      for (const chest of state.chests) {
+        const targetBoxes = chest.isRare ? rareBoxMatrices : commonBoxMatrices;
+        const targetMetals = chest.isRare ? rareMetalMatrices : commonMetalMatrices;
+        const chestMat = chest.isRare ? chestRareMat : chestCommonMat;
+        const metalMat = chest.isRare ? metalRareMat : metalCommonMat;
+
+        targetBoxes.push(makeBoxMatrix(chest.x, 10, chest.y, 36, 20, 24));
+        targetMetals.push(makeBoxMatrix(chest.x - 12, 10, chest.y, 4, 21, 25.2));
+        targetMetals.push(makeBoxMatrix(chest.x + 12, 10, chest.y, 4, 21, 25.2));
+        targetMetals.push(makeBoxMatrix(chest.x, 14, chest.y, 8, 9, 26));
+        contactShadowMatrices.push(makeContactShadowMatrix(chest.x, chest.y, 28));
+
+        const group = new THREE.Group();
+        const lidPivot = new THREE.Group();
+        lidPivot.position.set(0, 20, -12);
+        const lid = new THREE.Mesh(this.sharedBoxGeo, chestMat);
+        lid.scale.set(38, 10, 26);
+        lid.position.set(0, 4, 12);
+        const lidBand = new THREE.Mesh(this.sharedBoxGeo, metalMat);
+        lidBand.scale.set(40, 3.5, 27.5);
+        lidBand.position.set(0, 6, 12);
+        lidPivot.add(lid, lidBand);
+
+        group.add(lidPivot);
+        group.position.set(chest.x, 0, chest.y);
+        chestLidsGroup.add(group);
+        this.chestMeshes.set(chest.id, { group, lid: lidPivot });
+      }
+
+      this.createInstancedBatch(this.sharedBoxGeo, chestCommonMat, commonBoxMatrices, false, false);
+      this.createInstancedBatch(this.sharedBoxGeo, metalCommonMat, commonMetalMatrices, false, false);
+      this.createInstancedBatch(this.sharedBoxGeo, chestRareMat, rareBoxMatrices, false, false);
+      this.createInstancedBatch(this.sharedBoxGeo, metalRareMat, rareMetalMatrices, false, false);
+      this.worldGroup.add(chestLidsGroup);
+    }
+
+    // Single instanced contact shadow batch for all static props & obstacles
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: this.contactShadowTex,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const contactShadowBatch = this.createInstancedBatch(
+      this.sharedDiscGeo,
+      contactShadowMat,
+      contactShadowMatrices,
+      false,
+      false
+    );
+
+    // Wire up destructible prop instance index map (including contact shadow indices)
+    for (const ref of barrelPropRefs) {
+      const entries: Array<{ mesh: THREE.InstancedMesh; index: number; matrix: THREE.Matrix4 }> = [];
+      if (barrelBodyBatch) {
+        entries.push({ mesh: barrelBodyBatch, index: ref.idx, matrix: barrelMatrices[ref.idx] });
+      }
+      if (barrelIronBatch) {
+        entries.push({ mesh: barrelIronBatch, index: ref.idx, matrix: barrelMatrices[ref.idx] });
+      }
+      if (contactShadowBatch) {
+        entries.push({
+          mesh: contactShadowBatch,
+          index: ref.shadowIdx,
+          matrix: contactShadowMatrices[ref.shadowIdx],
+        });
+      }
+      if (ref.broken) {
+        for (const e of entries) {
+          e.mesh.setMatrixAt(e.index, this.zeroScaleMatrix);
+          e.mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+      this.propInstances.set(ref.id, { broken: ref.broken, entries });
+    }
+
+    for (const ref of urnPropRefs) {
+      const entries: Array<{ mesh: THREE.InstancedMesh; index: number; matrix: THREE.Matrix4 }> = [];
+      if (urnBodyBatch) {
+        entries.push({ mesh: urnBodyBatch, index: ref.idx, matrix: urnMatrices[ref.idx] });
+      }
+      if (urnCollarBatch) {
+        entries.push({ mesh: urnCollarBatch, index: ref.idx, matrix: urnCollarMatrices[ref.idx] });
+      }
+      if (contactShadowBatch) {
+        entries.push({
+          mesh: contactShadowBatch,
+          index: ref.shadowIdx,
+          matrix: contactShadowMatrices[ref.shadowIdx],
+        });
+      }
+      if (ref.broken) {
+        for (const e of entries) {
+          e.mesh.setMatrixAt(e.index, this.zeroScaleMatrix);
+          e.mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+      this.propInstances.set(ref.id, { broken: ref.broken, entries });
     }
 
     // Fog of War shroud InstancedMesh (1 quad per tile)
@@ -974,28 +1168,46 @@ export class ThreeRenderer {
       });
       this.fogMesh = new THREE.InstancedMesh(fogGeo, fogMat, totalTiles);
       this.fogMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.fogMesh.frustumCulled = false;
       this.worldGroup.add(this.fogMesh);
     }
   }
 
-  private clearGroup(group: THREE.Group, disposeTransient = false): void {
+  private clearGroup(group: THREE.Group, disposeResources = false): void {
+    const geometriesToDispose = disposeResources ? new Set<THREE.BufferGeometry>() : null;
+    const materialsToDispose = disposeResources ? new Set<THREE.Material>() : null;
+
     while (group.children.length > 0) {
       const child = group.children[0];
       group.remove(child);
-      if (disposeTransient) {
+      if (disposeResources) {
         child.traverse((obj) => {
+          if (obj instanceof THREE.InstancedMesh) {
+            obj.dispose();
+          }
           const mesh = obj as THREE.Mesh;
           if (mesh.geometry && !this.sharedGeos.has(mesh.geometry)) {
-            mesh.geometry.dispose();
+            geometriesToDispose!.add(mesh.geometry);
           }
           if (mesh.material) {
             if (Array.isArray(mesh.material)) {
-              for (const m of mesh.material) m.dispose();
+              for (const m of mesh.material) materialsToDispose!.add(m);
             } else {
-              mesh.material.dispose();
+              materialsToDispose!.add(mesh.material);
             }
           }
         });
+      }
+    }
+
+    if (geometriesToDispose) {
+      for (const geo of geometriesToDispose) {
+        geo.dispose();
+      }
+    }
+    if (materialsToDispose) {
+      for (const mat of materialsToDispose) {
+        mat.dispose();
       }
     }
   }
@@ -1055,9 +1267,11 @@ export class ThreeRenderer {
     group.add(heroRing);
 
     // Armored greaves/legs
-    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(7.5, 16, 7.5), darkSteelMat);
+    const leftLeg = new THREE.Mesh(this.sharedBoxGeo, darkSteelMat);
+    leftLeg.scale.set(7.5, 16, 7.5);
     leftLeg.position.set(0, 8, -5.8);
-    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(7.5, 16, 7.5), darkSteelMat);
+    const rightLeg = new THREE.Mesh(this.sharedBoxGeo, darkSteelMat);
+    rightLeg.scale.set(7.5, 16, 7.5);
     rightLeg.position.set(0, 8, 5.8);
     group.add(leftLeg, rightLeg);
 
@@ -1065,81 +1279,100 @@ export class ThreeRenderer {
     const torsoGroup = new THREE.Group();
 
     // Sculpted breastplate + gold chest crest + belt
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(16, 22, 20), armorMat);
+    const torso = new THREE.Mesh(this.sharedBoxGeo, armorMat);
+    torso.scale.set(16, 22, 20);
     torso.position.set(0, 26, 0);
     torso.castShadow = true;
     torsoGroup.add(torso);
 
-    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(18, 12, 16), armorMat);
+    const chestPlate = new THREE.Mesh(this.sharedBoxGeo, armorMat);
+    chestPlate.scale.set(18, 12, 16);
     chestPlate.position.set(1.2, 29, 0);
-    const chestCrest = new THREE.Mesh(new THREE.BoxGeometry(2.5, 9, 6), trimMat);
+    const chestCrest = new THREE.Mesh(this.sharedBoxGeo, trimMat);
+    chestCrest.scale.set(2.5, 9, 6);
     chestCrest.position.set(9.5, 29, 0);
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(17.5, 4, 21), trimMat);
+    const belt = new THREE.Mesh(this.sharedBoxGeo, trimMat);
+    belt.scale.set(17.5, 4, 21);
     belt.position.set(0, 17, 0);
     torsoGroup.add(chestPlate, chestCrest, belt);
 
     // Billowing crimson cape pivoted at shoulders
     const capePivot = new THREE.Group();
     capePivot.position.set(-8.5, 34, 0);
-    const cape = new THREE.Mesh(new THREE.BoxGeometry(3.2, 26, 19), cloakMat);
+    const cape = new THREE.Mesh(this.sharedBoxGeo, cloakMat);
+    cape.scale.set(3.2, 26, 19);
     cape.position.set(-2.5, -13, 0);
     cape.rotation.z = 0.2;
     cape.castShadow = true;
-    const capeTrim = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.5, 19.4), trimMat);
+    const capeTrim = new THREE.Mesh(this.sharedBoxGeo, trimMat);
+    capeTrim.scale.set(3.4, 2.5, 19.4);
     capeTrim.position.set(-4.8, -25, 0);
     capeTrim.rotation.z = 0.2;
     capePivot.add(cape, capeTrim);
     torsoGroup.add(capePivot);
 
     // Layered shoulder pauldrons
-    const pauldronL = new THREE.Mesh(new THREE.SphereGeometry(7.6, 10, 8), armorMat);
+    const pauldronTrimGeo = new THREE.TorusGeometry(6.8, 1.1, 6, 12);
+    const pauldronL = new THREE.Mesh(this.sharedSphereGeo, armorMat);
+    pauldronL.scale.setScalar(7.6);
     pauldronL.position.set(0, 35, -12.5);
-    const pauldronTrimL = new THREE.Mesh(new THREE.TorusGeometry(6.8, 1.1, 6, 12), trimMat);
+    const pauldronTrimL = new THREE.Mesh(pauldronTrimGeo, trimMat);
     pauldronTrimL.position.set(0, 33, -12.5);
     pauldronTrimL.rotation.x = Math.PI / 2;
 
-    const pauldronR = new THREE.Mesh(new THREE.SphereGeometry(7.6, 10, 8), armorMat);
+    const pauldronR = new THREE.Mesh(this.sharedSphereGeo, armorMat);
+    pauldronR.scale.setScalar(7.6);
     pauldronR.position.set(0, 35, 12.5);
-    const pauldronTrimR = new THREE.Mesh(new THREE.TorusGeometry(6.8, 1.1, 6, 12), trimMat);
+    const pauldronTrimR = new THREE.Mesh(pauldronTrimGeo, trimMat);
     pauldronTrimR.position.set(0, 33, 12.5);
     pauldronTrimR.rotation.x = Math.PI / 2;
     torsoGroup.add(pauldronL, pauldronTrimL, pauldronR, pauldronTrimR);
 
     // Hooded dark-iron helm + brow crest + glowing eyes
-    const helm = new THREE.Mesh(new THREE.DodecahedronGeometry(9.2, 0), darkSteelMat);
+    const helm = new THREE.Mesh(this.sharedDodecGeo, darkSteelMat);
+    helm.scale.setScalar(9.2);
     helm.position.set(1, 44.5, 0);
     helm.castShadow = true;
-    const helmCrest = new THREE.Mesh(new THREE.BoxGeometry(11, 3.5, 2.4), trimMat);
+    const helmCrest = new THREE.Mesh(this.sharedBoxGeo, trimMat);
+    helmCrest.scale.set(11, 3.5, 2.4);
     helmCrest.position.set(1, 52, 0);
     const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(3.5, 2.6, 9.5),
+      this.sharedBoxGeo,
       new THREE.MeshBasicMaterial({ color: 0xffe08a })
     );
+    visor.scale.set(3.5, 2.6, 9.5);
     visor.position.set(8.2, 44.5, 0);
     torsoGroup.add(helm, helmCrest, visor);
 
     // Right arm + Rune-Etched Greatsword (forward = +X)
     const rightArm = new THREE.Group();
     rightArm.position.set(4, 32, 13.5);
-    const gauntletR = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 5), armorMat);
+    const gauntletR = new THREE.Mesh(this.sharedBoxGeo, armorMat);
+    gauntletR.scale.set(9, 5, 5);
     gauntletR.position.set(3, 0, 0);
-    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(2.5, 0), trimMat);
+    const pommel = new THREE.Mesh(this.sharedOctaGeo, trimMat);
+    pommel.scale.setScalar(2.5);
     pommel.position.set(1.5, 0, 0);
-    const hilt = new THREE.Mesh(new THREE.BoxGeometry(9, 2.8, 2.8), darkSteelMat);
+    const hilt = new THREE.Mesh(this.sharedBoxGeo, darkSteelMat);
+    hilt.scale.set(9, 2.8, 2.8);
     hilt.position.set(6.5, 0, 0);
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 14), trimMat);
+    const guard = new THREE.Mesh(this.sharedBoxGeo, trimMat);
+    guard.scale.set(3.2, 3.6, 14);
     guard.position.set(11.5, 0, 0);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(32, 2.2, 5.6), bladeMat);
+    const blade = new THREE.Mesh(this.sharedBoxGeo, bladeMat);
+    blade.scale.set(32, 2.2, 5.6);
     blade.position.set(28, 0, 0);
     blade.castShadow = true;
-    const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(3.1, 8, 4), bladeMat);
+    const bladeTip = new THREE.Mesh(this.sharedConeGeo, bladeMat);
+    bladeTip.scale.set(3.1, 8, 3.1);
     bladeTip.rotation.z = -Math.PI / 2;
     bladeTip.rotation.x = Math.PI / 4;
     bladeTip.position.set(47.5, 0, 0);
     const runeFuller = new THREE.Mesh(
-      new THREE.BoxGeometry(22, 2.6, 1.4),
+      this.sharedBoxGeo,
       new THREE.MeshBasicMaterial({ color: 0x9bdcff })
     );
+    runeFuller.scale.set(22, 2.6, 1.4);
     runeFuller.position.set(25, 0, 0);
     rightArm.add(gauntletR, pommel, hilt, guard, blade, bladeTip, runeFuller);
     torsoGroup.add(rightArm);
@@ -1213,31 +1446,36 @@ export class ThreeRenderer {
       roughness: 0.78,
       metalness: 0.25,
     });
-    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 14, 6.5), legMat);
+    const leftLeg = new THREE.Mesh(this.sharedBoxGeo, legMat);
+    leftLeg.scale.set(6.5, 14, 6.5);
     leftLeg.position.set(0, 7, -5.2);
-    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 14, 6.5), legMat);
+    const rightLeg = new THREE.Mesh(this.sharedBoxGeo, legMat);
+    rightLeg.scale.set(6.5, 14, 6.5);
     rightLeg.position.set(0, 7, 5.2);
     group.add(leftLeg, rightLeg);
 
     // Torso (wider & armored for Brute/Boss, hunched for Thrall)
     const torsoW = enemy.kind === 'brute' || enemy.isBoss ? 18 : 14;
     const torsoD = enemy.kind === 'brute' || enemy.isBoss ? 22 : 17;
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(torsoW, 22, torsoD), bodyMat);
+    const torso = new THREE.Mesh(this.sharedBoxGeo, bodyMat);
+    torso.scale.set(torsoW, 22, torsoD);
     torso.position.set(enemy.kind === 'thrall' ? 2 : 0, 23, 0);
     if (enemy.kind === 'thrall') torso.rotation.z = -0.18;
     torso.castShadow = true;
     group.add(torso);
 
-    const head = new THREE.Mesh(new THREE.DodecahedronGeometry(8.2, 0), bodyMat);
+    const head = new THREE.Mesh(this.sharedDodecGeo, bodyMat);
+    head.scale.setScalar(8.2);
     head.position.set(enemy.kind === 'thrall' ? 5 : 2, 40, 0);
     head.castShadow = true;
     group.add(head);
 
     const eyeColor = enemy.isBoss ? 0xff4c24 : enemy.kind === 'archer' ? 0xdc88ff : 0xff6b4a;
     const eyes = new THREE.Mesh(
-      new THREE.BoxGeometry(3, 2.5, 9),
+      this.sharedBoxGeo,
       new THREE.MeshBasicMaterial({ color: eyeColor })
     );
+    eyes.scale.set(3, 2.5, 9);
     eyes.position.set(enemy.kind === 'thrall' ? 11.5 : 8.5, 41, 0);
     group.add(eyes);
 
@@ -1246,34 +1484,39 @@ export class ThreeRenderer {
 
     if (enemy.kind === 'archer') {
       // Hooded cowl & quiver
-      const hood = new THREE.Mesh(new THREE.ConeGeometry(9.5, 12, 6), legMat);
+      const hood = new THREE.Mesh(this.sharedConeGeo, legMat);
+      hood.scale.set(9.5, 12, 9.5);
       hood.position.set(0.5, 47, 0);
       hood.rotation.z = 0.25;
-      const quiver = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.8, 16, 6), accentMat);
+      const quiver = new THREE.Mesh(this.sharedCylGeo, accentMat);
+      quiver.scale.set(3.0, 16, 3.0);
       quiver.position.set(-9, 28, -3);
       quiver.rotation.z = 0.35;
       group.add(hood, quiver);
 
-      const bow = new THREE.Mesh(new THREE.TorusGeometry(12, 1.6, 6, 14, Math.PI), accentMat);
+      const bow = new THREE.Mesh(this.sharedBowGeo, accentMat);
       bow.rotation.z = -Math.PI / 2;
       bow.position.set(13, 0, -6);
       const arrow = new THREE.Mesh(
-        new THREE.BoxGeometry(20, 1.8, 1.8),
+        this.sharedBoxGeo,
         new THREE.MeshBasicMaterial({ color: 0xd68cff })
       );
+      arrow.scale.set(20, 1.8, 1.8);
       arrow.position.set(15, 0, -6);
       rightArm.add(bow, arrow);
     } else if (enemy.kind === 'brute' || enemy.isBoss) {
       // Spiked shoulder pauldrons
-      const pL = new THREE.Mesh(new THREE.SphereGeometry(8.2, 8, 8), accentMat);
+      const pL = new THREE.Mesh(this.sharedSphereGeo, accentMat);
+      pL.scale.setScalar(8.2);
       pL.position.set(0, 35, -13.5);
-      const pR = new THREE.Mesh(new THREE.SphereGeometry(8.2, 8, 8), accentMat);
+      const pR = new THREE.Mesh(this.sharedSphereGeo, accentMat);
+      pR.scale.setScalar(8.2);
       pR.position.set(0, 35, 13.5);
       group.add(pL, pR);
 
       const weaponLen = enemy.isBoss ? 40 : 28;
       const cleaver = new THREE.Mesh(
-        new THREE.BoxGeometry(weaponLen, 3.4, enemy.isBoss ? 8 : 6.8),
+        this.sharedBoxGeo,
         enemy.isBoss
           ? new THREE.MeshStandardMaterial({
               color: 0xff6a28,
@@ -1284,15 +1527,18 @@ export class ThreeRenderer {
             })
           : accentMat
       );
+      cleaver.scale.set(weaponLen, 3.4, enemy.isBoss ? 8 : 6.8);
       cleaver.position.set(weaponLen * 0.55, 0, 0);
       cleaver.castShadow = true;
       rightArm.add(cleaver);
 
       // Curved Horns on Brute & Boss
-      const hornL = new THREE.Mesh(new THREE.ConeGeometry(3.2, 14, 6), accentMat);
+      const hornL = new THREE.Mesh(this.sharedConeGeo, accentMat);
+      hornL.scale.set(3.2, 14, 3.2);
       hornL.position.set(2, 49, -7.5);
       hornL.rotation.x = -0.38;
-      const hornR = new THREE.Mesh(new THREE.ConeGeometry(3.2, 14, 6), accentMat);
+      const hornR = new THREE.Mesh(this.sharedConeGeo, accentMat);
+      hornR.scale.set(3.2, 14, 3.2);
       hornR.position.set(2, 49, 7.5);
       hornR.rotation.x = 0.38;
       group.add(hornL, hornR);
@@ -1302,28 +1548,33 @@ export class ThreeRenderer {
         const crownBand = new THREE.Mesh(new THREE.TorusGeometry(7.2, 1.3, 6, 12), accentMat);
         crownBand.rotation.x = Math.PI / 2;
         crownBand.position.set(2, 48.5, 0);
-        const crownSpike = new THREE.Mesh(new THREE.ConeGeometry(2.4, 10, 5), accentMat);
+        const crownSpike = new THREE.Mesh(this.sharedConeGeo, accentMat);
+        crownSpike.scale.set(2.4, 10, 2.4);
         crownSpike.position.set(8, 53, 0);
         const chestCore = new THREE.Mesh(
-          new THREE.OctahedronGeometry(4.6, 0),
+          this.sharedOctaGeo,
           new THREE.MeshBasicMaterial({ color: 0xff6828 })
         );
+        chestCore.scale.setScalar(4.6);
         chestCore.position.set(9.5, 27, 0);
         const mantle = new THREE.Mesh(
-          new THREE.BoxGeometry(4.5, 30, 24),
+          this.sharedBoxGeo,
           new THREE.MeshStandardMaterial({ color: 0x7a161c, roughness: 0.82 })
         );
+        mantle.scale.set(4.5, 30, 24);
         mantle.position.set(-11, 22, 0);
         mantle.rotation.z = 0.24;
         group.add(crownBand, crownSpike, chestCore, mantle);
       }
     } else {
       // Thrall twin reaching claws
-      const clawR = new THREE.Mesh(new THREE.BoxGeometry(15, 3.8, 3.8), bodyMat);
+      const clawR = new THREE.Mesh(this.sharedBoxGeo, bodyMat);
+      clawR.scale.set(15, 3.8, 3.8);
       clawR.position.set(7.5, 0, 0);
       rightArm.add(clawR);
 
-      const leftClaw = new THREE.Mesh(new THREE.BoxGeometry(14, 3.8, 3.8), bodyMat);
+      const leftClaw = new THREE.Mesh(this.sharedBoxGeo, bodyMat);
+      leftClaw.scale.set(14, 3.8, 3.8);
       leftClaw.position.set(9, 27, -11);
       group.add(leftClaw);
     }
@@ -1341,10 +1592,11 @@ export class ThreeRenderer {
         opacity: 0.78,
         depthWrite: false,
       });
-      const haloOuter = new THREE.Mesh(new THREE.RingGeometry(19, 22.5, 28), haloMat);
+      const haloOuter = new THREE.Mesh(this.sharedRingGeo, haloMat);
+      haloOuter.scale.setScalar(22.5);
       haloOuter.rotation.x = -Math.PI / 2;
       const haloInner = new THREE.Mesh(
-        new THREE.RingGeometry(14.5, 16, 24),
+        this.sharedRingThinGeo,
         new THREE.MeshBasicMaterial({
           color: 0xfff0b0,
           side: THREE.DoubleSide,
@@ -1353,6 +1605,7 @@ export class ThreeRenderer {
           depthWrite: false,
         })
       );
+      haloInner.scale.setScalar(16);
       haloInner.rotation.x = -Math.PI / 2;
       haloGroup.add(haloOuter, haloInner);
       haloGroup.position.y = 1.2;
@@ -1361,9 +1614,10 @@ export class ThreeRenderer {
 
       // Floating faceted golden crown crest above head
       const crown = new THREE.Mesh(
-        new THREE.OctahedronGeometry(4.8, 0),
+        this.sharedOctaGeo,
         new THREE.MeshBasicMaterial({ color: haloColor })
       );
+      crown.scale.setScalar(4.8);
       crown.position.set(0, 58, 0);
       group.add(crown);
       eliteCrown = crown;
@@ -1530,10 +1784,16 @@ export class ThreeRenderer {
       }
     }
 
-    // Destructibles visibility
+    // Destructibles visibility via zero-scale instance matrices (update only on state change)
     for (const prop of state.destructibles) {
-      const mesh = this.propMeshes.get(prop.id);
-      if (mesh) mesh.visible = !prop.broken;
+      const tracked = this.propInstances.get(prop.id);
+      if (tracked && tracked.broken !== prop.broken) {
+        tracked.broken = prop.broken;
+        for (const entry of tracked.entries) {
+          entry.mesh.setMatrixAt(entry.index, prop.broken ? this.zeroScaleMatrix : entry.matrix);
+          entry.mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
     }
 
     // Shrines crystal bob, orbiting rune ring & dim when used
