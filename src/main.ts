@@ -15,6 +15,7 @@ import {
   pickupGroundLoot,
   pickupNearestLoot,
   refundPassive,
+  resetPassives,
   socketGemInSkill,
   unequipSlot,
   unsocketGemFromSkill,
@@ -202,6 +203,12 @@ const passiveTreePanel = new PassiveTreePanel(
     },
     onRefund: (nodeId) => {
       if (refundPassive(state, nodeId)) {
+        sound.play({ kind: 'uiClick' });
+      }
+      passiveTreePanel.update(state);
+    },
+    onResetTree: () => {
+      if (resetPassives(state)) {
         sound.play({ kind: 'uiClick' });
       }
       passiveTreePanel.update(state);
