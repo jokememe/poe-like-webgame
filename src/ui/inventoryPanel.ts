@@ -175,7 +175,8 @@ export class InventoryPanel {
             e.clientX,
             e.clientY,
             'Left-click to equip · Right-click to drop',
-            player.equipment[item.slot]
+            player.equipment[item.slot],
+            player
           )
         );
         cell.addEventListener('mouseleave', () => this.tooltip.hide());

@@ -457,7 +457,8 @@ function updateHoverTargets(): void {
       mouseScreenX,
       mouseScreenY,
       'Click to pick up',
-      state.player.equipment[loot.item.slot]
+      state.player.equipment[loot.item.slot],
+      state.player
     );
     state.hoveredEnemyId = null;
     return;

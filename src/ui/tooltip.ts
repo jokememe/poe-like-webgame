@@ -1,12 +1,21 @@
 import { SUPPORT_GEMS } from '../game/gems';
+import { PASSIVE_TREE_NODES } from '../game/passiveTree';
+import { computeCharacterStats } from '../game/stats';
 import type {
   EffectiveSkillStats,
+  EquipmentMap,
   Item,
   PassiveNode,
+  PlayerState,
   SkillDefinition,
   StatKey,
   SupportGemDefinition,
 } from '../game/types';
+
+export type TooltipPlayerContext = Pick<
+  PlayerState,
+  'level' | 'equipment' | 'allocatedPassives'
+>;
 
 const STAT_LABELS: Record<StatKey, string> = {
   maxLife: 'Max Life',
@@ -21,27 +30,82 @@ const STAT_LABELS: Record<StatKey, string> = {
   armor: 'Armor',
 };
 
-function summarizeItemStats(item: Item): Partial<Record<StatKey, number>> {
-  const map: Partial<Record<StatKey, number>> = {};
-  const all = item.implicit ? [item.implicit, ...item.affixes] : item.affixes;
-  for (const a of all) {
-    const k = a.modifier.stat;
-    // Scale percent modifiers for clear display deltas
-    const val = a.modifier.type === 'percent' ? a.modifier.value * 100 : a.modifier.value;
-    map[k] = (map[k] ?? 0) + val;
-  }
-  return map;
-}
+const STAT_ORDER: StatKey[] = [
+  'maxLife',
+  'maxMana',
+  'lifeRegen',
+  'manaRegen',
+  'attackDamage',
+  'spellDamage',
+  'critChance',
+  'critMultiplier',
+  'moveSpeed',
+  'armor',
+];
 
-function formatDelta(stat: StatKey, delta: number): string {
-  const sign = delta > 0 ? '+' : '';
-  if (stat === 'critChance' || stat === 'critMultiplier') {
-    return `${sign}${Math.round(delta * 100)}%`;
+function isDisplayDeltaZero(stat: StatKey, delta: number): boolean {
+  if (stat === 'critChance') {
+    return (Number((delta * 100).toFixed(1)) || 0) === 0;
+  }
+  if (stat === 'critMultiplier') {
+    return (Math.round(delta * 100) || 0) === 0;
   }
   if (stat === 'lifeRegen' || stat === 'manaRegen') {
-    return `${sign}${delta.toFixed(1)}/s`;
+    return (Number(delta.toFixed(1)) || 0) === 0;
   }
-  return `${sign}${Math.round(delta)}`;
+  return (Math.round(delta) || 0) === 0;
+}
+
+export function computeComparisonDeltas(
+  hoveredItem: Item,
+  player: TooltipPlayerContext
+): Partial<Record<StatKey, number>> {
+  const currentStats = computeCharacterStats(
+    player.level,
+    player.equipment,
+    player.allocatedPassives,
+    PASSIVE_TREE_NODES
+  );
+  const nextEquipment: EquipmentMap = {
+    ...player.equipment,
+    [hoveredItem.slot]: hoveredItem,
+  };
+  const nextStats = computeCharacterStats(
+    player.level,
+    nextEquipment,
+    player.allocatedPassives,
+    PASSIVE_TREE_NODES
+  );
+
+  const deltas: Partial<Record<StatKey, number>> = {};
+  for (const key of STAT_ORDER) {
+    const diff = nextStats[key] - currentStats[key];
+    if (!isDisplayDeltaZero(key, diff)) {
+      deltas[key] = diff;
+    }
+  }
+  return deltas;
+}
+
+export function formatDelta(stat: StatKey, delta: number): string {
+  if (stat === 'critChance') {
+    const pct = Number((delta * 100).toFixed(1)) || 0;
+    const sign = pct > 0 ? '+' : '';
+    return `${sign}${pct.toFixed(1)}%`;
+  }
+  if (stat === 'critMultiplier') {
+    const pct = Math.round(delta * 100) || 0;
+    const sign = pct > 0 ? '+' : '';
+    return `${sign}${pct}%`;
+  }
+  if (stat === 'lifeRegen' || stat === 'manaRegen') {
+    const val = Number(delta.toFixed(1)) || 0;
+    const sign = val > 0 ? '+' : '';
+    return `${sign}${val.toFixed(1)}/s`;
+  }
+  const val = Math.round(delta) || 0;
+  const sign = val > 0 ? '+' : '';
+  return `${sign}${val}`;
 }
 
 export class TooltipController {
@@ -58,7 +122,8 @@ export class TooltipController {
     clientX: number,
     clientY: number,
     hintText?: string,
-    equippedCompare?: Item | null
+    equippedCompare?: Item | null,
+    player?: TooltipPlayerContext
   ): void {
     const rarityClass = `rarity-${item.rarity}`;
     const rarityLabel = item.rarity.toUpperCase();
@@ -72,20 +137,34 @@ export class TooltipController {
 
     let compareHtml = '';
     if (equippedCompare && equippedCompare.id !== item.id) {
-      const hoveredStats = summarizeItemStats(item);
-      const eqStats = summarizeItemStats(equippedCompare);
-      const keys = Array.from(
-        new Set([...Object.keys(hoveredStats), ...Object.keys(eqStats)])
-      ) as StatKey[];
-      const rows = keys
-        .map((k) => {
-          const diff = (hoveredStats[k] ?? 0) - (eqStats[k] ?? 0);
-          if (Math.abs(diff) < 0.001) return '';
+      const effectivePlayer: TooltipPlayerContext = player
+        ? {
+            level: player.level,
+            equipment: {
+              ...player.equipment,
+              [item.slot]: equippedCompare,
+            },
+            allocatedPassives: player.allocatedPassives,
+          }
+        : {
+            level: 1,
+            equipment: {
+              weapon: null,
+              armor: null,
+              ring: null,
+              amulet: null,
+              [item.slot]: equippedCompare,
+            },
+            allocatedPassives: [],
+          };
+
+      const deltas = computeComparisonDeltas(item, effectivePlayer);
+      const rows = (Object.entries(deltas) as Array<[StatKey, number]>)
+        .map(([k, diff]) => {
           const cls = diff > 0 ? 'tt-delta-pos' : 'tt-delta-neg';
           const arrow = diff > 0 ? '▲' : '▼';
           return `<div class="tt-compare-row"><span>${STAT_LABELS[k]}</span><span class="${cls}">${arrow} ${formatDelta(k, diff)}</span></div>`;
         })
-        .filter(Boolean)
         .join('');
 
       if (rows) {
