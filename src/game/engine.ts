@@ -541,32 +541,34 @@ export function pickupGroundGem(state: GameState, groundGemId: string): boolean 
   return true;
 }
 
-export function pickupNearestLoot(state: GameState): boolean {
-  const { player, groundLoot, groundGems } = state;
-  let bestGemId: string | null = null;
-  let bestGemDist = 165;
-  for (const g of groundGems) {
-    const d = Math.hypot(g.x - player.x, g.y - player.y);
-    if (d < bestGemDist) {
-      bestGemDist = d;
-      bestGemId = g.id;
-    }
-  }
-  if (bestGemId) {
-    return pickupGroundGem(state, bestGemId);
-  }
-
-  let bestId: string | null = null;
-  let bestDist = 165;
-  for (const g of groundLoot) {
-    const d = Math.hypot(g.x - player.x, g.y - player.y);
+function findNearestGroundEntity<T extends { id: string; x: number; y: number }>(
+  entities: readonly T[],
+  originX: number,
+  originY: number,
+  maxRadius: number
+): T | null {
+  let best: T | null = null;
+  let bestDist = maxRadius;
+  for (const entity of entities) {
+    const d = Math.hypot(entity.x - originX, entity.y - originY);
     if (d < bestDist) {
       bestDist = d;
-      bestId = g.id;
+      best = entity;
     }
   }
-  if (bestId) {
-    return pickupGroundLoot(state, bestId);
+  return best;
+}
+
+export function pickupNearestLoot(state: GameState): boolean {
+  const { player, groundLoot, groundGems } = state;
+  const nearestGem = findNearestGroundEntity(groundGems, player.x, player.y, 165);
+  if (nearestGem) {
+    return pickupGroundGem(state, nearestGem.id);
+  }
+
+  const nearestLoot = findNearestGroundEntity(groundLoot, player.x, player.y, 165);
+  if (nearestLoot) {
+    return pickupGroundLoot(state, nearestLoot.id);
   }
   return false;
 }
@@ -1947,26 +1949,33 @@ function killEnemy(state: GameState, enemy: Enemy): void {
   }
 }
 
-function dropItemAt(state: GameState, item: Item, x: number, y: number): void {
+function createGroundDropBase(
+  state: GameState,
+  prefix: string,
+  x: number,
+  y: number
+): { id: string; x: number; y: number; dropTime: number } {
   const pos = resolveWorldCollision({ x, y }, 14, state.world);
-  state.groundLoot.push({
-    id: uid('loot'),
-    item,
+  return {
+    id: uid(prefix),
     x: pos.x,
     y: pos.y,
     dropTime: state.time,
+  };
+}
+
+function dropItemAt(state: GameState, item: Item, x: number, y: number): void {
+  state.groundLoot.push({
+    ...createGroundDropBase(state, 'loot', x, y),
+    item,
   });
   state.soundEvents.push({ kind: 'lootDrop', rarity: item.rarity });
 }
 
 function dropGemAt(state: GameState, gem: SupportGemItem, x: number, y: number): void {
-  const pos = resolveWorldCollision({ x, y }, 14, state.world);
   state.groundGems.push({
-    id: uid('ggem'),
+    ...createGroundDropBase(state, 'ggem', x, y),
     gem,
-    x: pos.x,
-    y: pos.y,
-    dropTime: state.time,
   });
   state.soundEvents.push({ kind: 'gemDrop' });
 }

@@ -2263,72 +2263,41 @@ export class ThreeRenderer {
 
     ctx.font = '700 12px "Cinzel", Georgia, serif';
     for (const g of state.groundLoot) {
-      const pos = this.worldToScreen(g.x, g.y, 26);
       const style = RARITY_STYLES[g.item.rarity];
-      const text = g.item.name;
-      const padX = 11;
-      const h = 24;
-      const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
-      const x = Math.round(pos.x - w / 2);
-      const y = resolveLabelY(x, Math.round(pos.y - h / 2), w, h);
-
-      g.screenBounds = { x, y, w, h };
-
       const hovered = state.hoveredLootId === g.id;
-      ctx.save();
-      ctx.shadowColor = hovered ? 'rgba(255, 232, 168, 0.45)' : 'rgba(0, 0, 0, 0.85)';
-      ctx.shadowBlur = hovered ? 12 : 7;
-      ctx.shadowOffsetY = hovered ? 0 : 2;
-      ctx.fillStyle = hovered ? 'rgba(46, 36, 24, 0.98)' : style.bg;
-      ctx.fillRect(x, y, w, h);
-      ctx.restore();
-
-      ctx.strokeStyle = hovered ? '#ffffff' : style.border;
-      ctx.lineWidth = hovered ? 1.8 : 1.3;
-      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-
-      if (g.item.rarity === 'rare' || g.item.rarity === 'unique') {
-        ctx.strokeStyle = hovered ? 'rgba(255,255,255,0.45)' : 'rgba(255, 224, 140, 0.25)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
-      }
-
-      ctx.fillStyle = hovered ? '#ffffff' : style.text;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+      this.drawGroundNameplate(ctx, g, resolveLabelY, {
+        worldZ: 26,
+        text: g.item.name,
+        hovered,
+        shadowColor: hovered ? 'rgba(255, 232, 168, 0.45)' : 'rgba(0, 0, 0, 0.85)',
+        fillStyle: hovered ? 'rgba(46, 36, 24, 0.98)' : style.bg,
+        borderColor: hovered ? '#ffffff' : style.border,
+        borderWidth: hovered ? 1.8 : 1.3,
+        innerFrameColor:
+          g.item.rarity === 'rare' || g.item.rarity === 'unique'
+            ? hovered
+              ? 'rgba(255,255,255,0.45)'
+              : 'rgba(255, 224, 140, 0.25)'
+            : undefined,
+        textColor: hovered ? '#ffffff' : style.text,
+      });
     }
 
     // 4. Ground Support Gem clickable labels
     for (const gg of state.groundGems) {
-      const pos = this.worldToScreen(gg.x, gg.y, 28);
       const def = SUPPORT_GEMS[gg.gem.kind];
-      const text = `◆ ${def.name} Support`;
-      const padX = 11;
-      const h = 24;
-      const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
-      const x = Math.round(pos.x - w / 2);
-      const y = resolveLabelY(x, Math.round(pos.y - h / 2), w, h);
-      gg.screenBounds = { x, y, w, h };
-
       const border = def.color === 'green' ? '#49e082' : def.color === 'red' ? '#ff6464' : '#58a8ff';
       const hovered = state.hoveredGemId === gg.id;
-      ctx.save();
-      ctx.shadowColor = hovered ? 'rgba(120, 230, 255, 0.5)' : 'rgba(0, 0, 0, 0.88)';
-      ctx.shadowBlur = hovered ? 12 : 7;
-      ctx.shadowOffsetY = hovered ? 0 : 2;
-      ctx.fillStyle = hovered ? 'rgba(20, 44, 42, 0.98)' : 'rgba(10, 24, 28, 0.95)';
-      ctx.fillRect(x, y, w, h);
-      ctx.restore();
-
-      ctx.strokeStyle = hovered ? '#ffffff' : border;
-      ctx.lineWidth = hovered ? 2 : 1.4;
-      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-
-      ctx.fillStyle = hovered ? '#ffffff' : border;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+      this.drawGroundNameplate(ctx, gg, resolveLabelY, {
+        worldZ: 28,
+        text: `◆ ${def.name} Support`,
+        hovered,
+        shadowColor: hovered ? 'rgba(120, 230, 255, 0.5)' : 'rgba(0, 0, 0, 0.88)',
+        fillStyle: hovered ? 'rgba(20, 44, 42, 0.98)' : 'rgba(10, 24, 28, 0.95)',
+        borderColor: hovered ? '#ffffff' : border,
+        borderWidth: hovered ? 2 : 1.4,
+        textColor: hovered ? '#ffffff' : border,
+      });
     }
 
     // 5. Floating combat text
@@ -2350,6 +2319,55 @@ export class ThreeRenderer {
       ctx.fillText(ft.text, pos.x, pos.y);
       ctx.restore();
     }
+  }
+
+  private drawGroundNameplate(
+    ctx: CanvasRenderingContext2D,
+    entity: { x: number; y: number; screenBounds?: { x: number; y: number; w: number; h: number } },
+    resolveLabelY: (x: number, desiredY: number, w: number, h: number) => number,
+    options: {
+      worldZ: number;
+      text: string;
+      hovered: boolean;
+      shadowColor: string;
+      fillStyle: string;
+      borderColor: string;
+      borderWidth: number;
+      textColor: string;
+      innerFrameColor?: string;
+    }
+  ): void {
+    const pos = this.worldToScreen(entity.x, entity.y, options.worldZ);
+    const padX = 11;
+    const h = 24;
+    const w = Math.ceil(ctx.measureText(options.text).width) + padX * 2;
+    const x = Math.round(pos.x - w / 2);
+    const y = resolveLabelY(x, Math.round(pos.y - h / 2), w, h);
+
+    entity.screenBounds = { x, y, w, h };
+
+    ctx.save();
+    ctx.shadowColor = options.shadowColor;
+    ctx.shadowBlur = options.hovered ? 12 : 7;
+    ctx.shadowOffsetY = options.hovered ? 0 : 2;
+    ctx.fillStyle = options.fillStyle;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+
+    ctx.strokeStyle = options.borderColor;
+    ctx.lineWidth = options.borderWidth;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+    if (options.innerFrameColor) {
+      ctx.strokeStyle = options.innerFrameColor;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+    }
+
+    ctx.fillStyle = options.textColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(options.text, x + w / 2, y + h / 2 + 0.5);
   }
 
   private drawWorldPill(
@@ -2377,19 +2395,25 @@ export class ThreeRenderer {
   }
 }
 
+function findAtScreenPos<
+  T extends { screenBounds?: { x: number; y: number; w: number; h: number } },
+>(entities: readonly T[], screenX: number, screenY: number): T | null {
+  for (let i = entities.length - 1; i >= 0; i--) {
+    const entity = entities[i];
+    const b = entity.screenBounds;
+    if (b && screenX >= b.x && screenX <= b.x + b.w && screenY >= b.y && screenY <= b.y + b.h) {
+      return entity;
+    }
+  }
+  return null;
+}
+
 export function findLootAtScreenPos(
   state: GameState,
   screenX: number,
   screenY: number
 ): GroundLoot | null {
-  for (let i = state.groundLoot.length - 1; i >= 0; i--) {
-    const g = state.groundLoot[i];
-    const b = g.screenBounds;
-    if (b && screenX >= b.x && screenX <= b.x + b.w && screenY >= b.y && screenY <= b.y + b.h) {
-      return g;
-    }
-  }
-  return null;
+  return findAtScreenPos(state.groundLoot, screenX, screenY);
 }
 
 export function findGemAtScreenPos(
@@ -2397,12 +2421,5 @@ export function findGemAtScreenPos(
   screenX: number,
   screenY: number
 ): GroundGem | null {
-  for (let i = state.groundGems.length - 1; i >= 0; i--) {
-    const g = state.groundGems[i];
-    const b = g.screenBounds;
-    if (b && screenX >= b.x && screenX <= b.x + b.w && screenY >= b.y && screenY <= b.y + b.h) {
-      return g;
-    }
-  }
-  return null;
+  return findAtScreenPos(state.groundGems, screenX, screenY);
 }
