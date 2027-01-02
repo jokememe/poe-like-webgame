@@ -122,6 +122,17 @@ export const HUD_SVG_ICONS = {
       <path d="M7.5 3.5 L7.5 14.5 M12.5 5.5 L12.5 16.5" stroke="#c9a15a" stroke-width="1" opacity="0.65"/>
       <circle cx="10" cy="9.8" r="1.6" fill="#ff5a42"/>
     </svg>`,
+  motionOn: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M3 10 C5.5 6.5, 8.5 6.5, 10 10 C11.5 13.5, 14.5 13.5, 17 10" stroke="#f0d28b" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M4.5 6.5 C6.8 4.2, 9.2 4.2, 11 6.5" stroke="#c9a15a" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+      <path d="M9 13.5 C10.8 15.8, 13.2 15.8, 15.5 13.5" stroke="#c9a15a" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>
+    </svg>`,
+  motionReduced: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <circle cx="10" cy="10" r="6.5" stroke="#9eb8c8" stroke-width="1.4" fill="#1d2430"/>
+      <path d="M8 7 L8 13 M12 7 L12 13" stroke="#d8e8f2" stroke-width="1.7" stroke-linecap="round"/>
+    </svg>`,
 };
 
 export function createGlobeBezelSvg(kind: 'life' | 'mana'): string {

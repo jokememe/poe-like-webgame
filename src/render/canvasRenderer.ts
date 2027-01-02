@@ -1,3 +1,7 @@
+import {
+  motionPreferences,
+  type MotionPreferences,
+} from '../game/motionPreferences';
 import type { GameState, GroundDecal, GroundLoot, Obstacle } from '../game/types';
 import { drawEnemySprite, drawExileSprite } from './entitySprites';
 
@@ -20,7 +24,10 @@ export class CanvasRenderer {
   private floorTiles: HTMLCanvasElement[] = [];
   private dustMotes: DustMote[] = [];
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private motionPrefs: MotionPreferences = motionPreferences
+  ) {
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('Could not initialize 2D canvas context');
@@ -163,10 +170,9 @@ export class CanvasRenderer {
     ctx.fillStyle = '#060509';
     ctx.fillRect(0, 0, this.width, this.height);
 
-    const shakeX =
-      state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
-    const shakeY =
-      state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
+    const allowShake = !this.motionPrefs.isReducedMotion() && state.shakeIntensity > 0;
+    const shakeX = allowShake ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
+    const shakeY = allowShake ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
 
     const camOffsetX = Math.round(this.width / 2 - state.camera.x + shakeX);
     const camOffsetY = Math.round(this.height / 2 - state.camera.y + shakeY);
@@ -502,10 +508,12 @@ export class CanvasRenderer {
 
   private drawBraziers(state: GameState): void {
     const ctx = this.ctx;
+    const reduced = this.motionPrefs.isReducedMotion();
     for (const b of state.world.braziers) {
-      const flicker =
-        Math.sin(state.time * 8.5 + b.phase) * 0.1 +
-        Math.cos(state.time * 14.3 + b.phase) * 0.06;
+      const flicker = reduced
+        ? 0
+        : Math.sin(state.time * 8.5 + b.phase) * 0.1 +
+          Math.cos(state.time * 14.3 + b.phase) * 0.06;
       const glowRadius = 155 + flicker * 55;
 
       // Warm layered firelight pool on crypt floor
@@ -540,8 +548,8 @@ export class CanvasRenderer {
       ctx.arc(b.x, b.y, 8.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Multi-tongue animated flame
-      const sway = Math.sin(state.time * 11 + b.phase) * 2.2;
+      // Multi-tongue flame (stabilized in reduced-motion mode)
+      const sway = reduced ? 0 : Math.sin(state.time * 11 + b.phase) * 2.2;
       ctx.fillStyle = '#ff6a1a';
       ctx.beginPath();
       ctx.moveTo(b.x - 7, b.y + 1);
@@ -558,10 +566,12 @@ export class CanvasRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Rising ember motes above brazier
+      // Rising ember motes above brazier (static in reduced-motion mode)
       for (let i = 0; i < 2; i++) {
-        const cycle = (state.time * 0.9 + b.phase + i * 0.5) % 1;
-        const ex = b.x + Math.sin(cycle * 6 + b.phase + i) * 7;
+        const cycle = reduced
+          ? 0.35 + i * 0.3
+          : (state.time * 0.9 + b.phase + i * 0.5) % 1;
+        const ex = reduced ? b.x + (i === 0 ? -3 : 3) : b.x + Math.sin(cycle * 6 + b.phase + i) * 7;
         const ey = b.y - 6 - cycle * 30;
         ctx.fillStyle = `rgba(255, 198, 92, ${(1 - cycle) * 0.85})`;
         ctx.beginPath();
@@ -969,13 +979,15 @@ export class CanvasRenderer {
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Low-life crimson edge pulse
+    // Low-life crimson edge pulse (static low-life border tint in reduced-motion mode)
     const lifeRatio = state.player.life / Math.max(1, state.player.stats.maxLife);
     if (lifeRatio < 0.3 && !state.player.dead) {
-      const pulse = 0.18 + Math.sin(state.time * 6) * 0.08;
+      const alpha = this.motionPrefs.isReducedMotion()
+        ? 0.22
+        : 0.18 + Math.sin(state.time * 6) * 0.08;
       const lowGrad = ctx.createRadialGradient(cx, cy, outerR * 0.48, cx, cy, outerR);
       lowGrad.addColorStop(0, 'rgba(160, 12, 24, 0)');
-      lowGrad.addColorStop(1, `rgba(190, 14, 28, ${pulse})`);
+      lowGrad.addColorStop(1, `rgba(190, 14, 28, ${alpha})`);
       ctx.fillStyle = lowGrad;
       ctx.fillRect(0, 0, this.width, this.height);
     }

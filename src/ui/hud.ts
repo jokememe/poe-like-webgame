@@ -18,6 +18,7 @@ export interface HudCallbacks {
   onTogglePassiveTree: () => void;
   onToggleMinimap: () => void;
   onToggleHelp: () => void;
+  onToggleMotion: () => void;
   onToggleMute: () => void;
   onRestart: () => void;
 }
@@ -56,6 +57,9 @@ export class HudView {
   private manaFlaskFillEl!: HTMLElement;
   private lifeFlaskChargesEl!: HTMLElement;
   private manaFlaskChargesEl!: HTMLElement;
+  private motionBtnEl!: HTMLButtonElement;
+  private motionIconEl!: HTMLElement;
+  private motionLabelEl!: HTMLElement;
   private muteBtnEl!: HTMLButtonElement;
   private muteIconEl!: HTMLElement;
   private muteLabelEl!: HTMLElement;
@@ -157,6 +161,11 @@ export class HudView {
           <span>Controls</span>
           <kbd>H</kbd>
         </button>
+        <button id="btn-motion" class="hud-nav-btn" type="button" aria-label="Toggle Reduced Motion" aria-pressed="false" title="Toggle Reduced Motion (V)">
+          <span id="motion-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.motionOn}</span>
+          <span id="motion-label">Motion</span>
+          <kbd>V</kbd>
+        </button>
         <button id="btn-mute" class="hud-nav-btn" type="button" aria-label="Toggle Audio" aria-pressed="false" title="Toggle Audio (M)">
           <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
           <span id="mute-label">Audio</span>
@@ -254,6 +263,7 @@ export class HudView {
             <div class="ctrl-row"><kbd>K</kbd><span>Skill &amp; Support Gems Linking Panel</span></div>
             <div class="ctrl-row"><kbd>I</kbd><span>Inventory &amp; Equipment (hover to compare)</span></div>
             <div class="ctrl-row"><kbd>P / T</kbd><span>Passive Skill Tree (Pan &amp; Zoom)</span></div>
+            <div class="ctrl-row"><kbd>V</kbd><span>Toggle Reduced Motion</span></div>
             <div class="ctrl-row"><kbd>M</kbd><span>Toggle Audio Mute</span></div>
             <div class="ctrl-row"><kbd>Esc</kbd><span>Close active panel or overlay</span></div>
           </div>
@@ -292,6 +302,9 @@ export class HudView {
     this.manaFlaskFillEl = root.querySelector('#mana-flask-fill')!;
     this.lifeFlaskChargesEl = root.querySelector('#life-flask-charges')!;
     this.manaFlaskChargesEl = root.querySelector('#mana-flask-charges')!;
+    this.motionBtnEl = root.querySelector('#btn-motion')!;
+    this.motionIconEl = root.querySelector('#motion-icon-wrap')!;
+    this.motionLabelEl = root.querySelector('#motion-label')!;
     this.muteBtnEl = root.querySelector('#btn-mute')!;
     this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
     this.muteLabelEl = root.querySelector('#mute-label')!;
@@ -349,11 +362,21 @@ export class HudView {
       this.callbacks.onToggleMinimap()
     );
     root.querySelector('#btn-help')!.addEventListener('click', () => this.callbacks.onToggleHelp());
+    root.querySelector('#btn-motion')!.addEventListener('click', () => this.callbacks.onToggleMotion());
     root.querySelector('#btn-mute')!.addEventListener('click', () => this.callbacks.onToggleMute());
     root.querySelector('#btn-close-help')!.addEventListener('click', () =>
       this.callbacks.onToggleHelp()
     );
     root.querySelector('#btn-restart')!.addEventListener('click', () => this.callbacks.onRestart());
+  }
+
+  public setReducedMotion(reduced: boolean): void {
+    this.motionBtnEl.setAttribute('aria-pressed', reduced ? 'true' : 'false');
+    this.motionBtnEl.classList.toggle('is-reduced-motion', reduced);
+    this.motionIconEl.innerHTML = reduced
+      ? HUD_SVG_ICONS.motionReduced
+      : HUD_SVG_ICONS.motionOn;
+    this.motionLabelEl.textContent = reduced ? 'Still' : 'Motion';
   }
 
   public setMuted(muted: boolean): void {

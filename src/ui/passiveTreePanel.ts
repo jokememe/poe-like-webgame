@@ -1,4 +1,8 @@
 import {
+  motionPreferences,
+  type MotionPreferences,
+} from '../game/motionPreferences';
+import {
   PASSIVE_TREE_NODES,
   canAllocateNode,
   canRefundNode,
@@ -33,7 +37,8 @@ export class PassiveTreePanel {
   constructor(
     root: HTMLElement,
     private callbacks: PassiveTreeCallbacks,
-    private tooltip: TooltipController
+    private tooltip: TooltipController,
+    private motionPrefs: MotionPreferences = motionPreferences
   ) {
     this.modalEl = document.createElement('div');
     this.modalEl.className = 'passive-modal hidden';
@@ -87,6 +92,11 @@ export class PassiveTreePanel {
     });
 
     this.bindCanvasEvents();
+    this.motionPrefs.subscribe(() => {
+      if (this.open) {
+        this.draw();
+      }
+    });
   }
 
   public isOpen(): boolean {
@@ -240,6 +250,7 @@ export class PassiveTreePanel {
     const w = rect.width;
     const h = rect.height;
     const ctx = this.ctx;
+    const reduced = this.motionPrefs.isReducedMotion();
     const now = performance.now() / 1000;
 
     ctx.clearRect(0, 0, w, h);
@@ -252,12 +263,14 @@ export class PassiveTreePanel {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle twinkling deterministic starfield
+    // Subtle twinkling deterministic starfield (frozen in reduced-motion mode)
     for (let i = 0; i < 90; i++) {
       const sx = ((i * 7919) % 1000) / 1000 * w;
       const sy = ((i * 6271 + 313) % 1000) / 1000 * h;
       const r = 0.7 + (i % 3) * 0.45;
-      const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(now * (1.2 + (i % 5) * 0.35) + i));
+      const twinkle = reduced
+        ? 0.55
+        : 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(now * (1.2 + (i % 5) * 0.35) + i));
       ctx.fillStyle = i % 7 === 0 ? `rgba(242, 206, 134, ${twinkle * 0.75})` : `rgba(196, 208, 240, ${twinkle * 0.55})`;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
@@ -274,7 +287,9 @@ export class PassiveTreePanel {
     // Ornate astrolabe constellation rings & radial compass lines
     for (const [idx, r] of [140, 270, 400, 520].entries()) {
       ctx.save();
-      ctx.rotate(now * (idx % 2 === 0 ? 0.02 : -0.015));
+      if (!reduced) {
+        ctx.rotate(now * (idx % 2 === 0 ? 0.02 : -0.015));
+      }
       ctx.strokeStyle = idx === 0 ? 'rgba(204, 168, 98, 0.14)' : 'rgba(166, 138, 92, 0.08)';
       ctx.lineWidth = idx === 0 ? 1.8 : 1.2;
       if (idx === 1 || idx === 3) ctx.setLineDash([8, 12]);
@@ -327,8 +342,10 @@ export class PassiveTreePanel {
           ctx.lineWidth = 3.6;
           ctx.stroke();
 
-          // Animated energy pulse orb flowing along allocated connection
-          const pulseT = (now * 0.55 + (Math.abs(node.x + nb.y) % 100) * 0.01) % 1;
+          // Energy pulse orb along allocated connection (static midpoint in reduced-motion mode)
+          const pulseT = reduced
+            ? 0.5
+            : (now * 0.55 + (Math.abs(node.x + nb.y) % 100) * 0.01) % 1;
           const px = node.x + (nb.x - node.x) * pulseT;
           const py = node.y + (nb.y - node.y) * pulseT;
           const pGlow = ctx.createRadialGradient(px, py, 0.5, px, py, 10);
@@ -381,7 +398,7 @@ export class PassiveTreePanel {
             : node.tier === 'notable'
               ? 2.3
               : 1.9;
-      const pulse = 0.88 + Math.sin(now * 2.6 + node.x * 0.02) * 0.12;
+      const pulse = reduced ? 0.92 : 0.88 + Math.sin(now * 2.6 + node.x * 0.02) * 0.12;
 
       if (isAlloc || isAvail || isHovered || node.tier === 'keystone' || node.tier === 'origin') {
         const glow = ctx.createRadialGradient(node.x, node.y, r * 0.35, node.x, node.y, r * haloScale);
