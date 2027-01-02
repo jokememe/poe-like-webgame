@@ -36,6 +36,7 @@ import { MinimapView } from './ui/minimap';
 import { PassiveTreePanel } from './ui/passiveTreePanel';
 import { TooltipController } from './ui/tooltip';
 
+const appRoot = document.getElementById('app') as HTMLElement;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
 const minimapRoot = document.getElementById('minimap-root') as HTMLElement;
@@ -66,8 +67,17 @@ let mouseScreenY = window.innerHeight / 2;
 let mouseLeftHeld = false;
 let mouseRightHeld = false;
 
+function syncPanelLayoutState(): void {
+  const invOpen = inventoryPanel.isOpen();
+  const gemOpen = gemPanel.isOpen();
+  appRoot.classList.toggle('has-side-panel', invOpen || gemOpen);
+  appRoot.classList.toggle('side-panel-inventory', invOpen);
+  appRoot.classList.toggle('side-panel-gems', gemOpen);
+}
+
 function syncPauseState(): void {
   state.paused = passiveTreePanel.isOpen() || hud.isHelpOpen();
+  syncPanelLayoutState();
 }
 
 const hud = new HudView(

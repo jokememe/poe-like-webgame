@@ -13,6 +13,7 @@ export interface PassiveTreeCallbacks {
 }
 
 export class PassiveTreePanel {
+  private backdropEl: HTMLDivElement;
   private modalEl: HTMLDivElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -35,8 +36,11 @@ export class PassiveTreePanel {
     private callbacks: PassiveTreeCallbacks,
     private tooltip: TooltipController
   ) {
+    this.backdropEl = document.createElement('div');
+    this.backdropEl.className = 'modal-backdrop passive-backdrop hidden';
+
     this.modalEl = document.createElement('div');
-    this.modalEl.className = 'passive-modal hidden';
+    this.modalEl.className = 'passive-modal';
     this.modalEl.innerHTML = `
       <div class="passive-header">
         <div>
@@ -61,7 +65,8 @@ export class PassiveTreePanel {
         <span><i class="dot dot-keystone"></i> Keystone (Major Trade-off)</span>
       </div>
     `;
-    root.appendChild(this.modalEl);
+    this.backdropEl.appendChild(this.modalEl);
+    root.appendChild(this.backdropEl);
 
     this.pointsEl = this.modalEl.querySelector('#pt-points')!;
     this.canvas = this.modalEl.querySelector('#passive-canvas')!;
@@ -69,6 +74,12 @@ export class PassiveTreePanel {
     if (!context) throw new Error('Unable to init passive tree canvas');
     this.ctx = context;
 
+    this.backdropEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      if (e.target === this.backdropEl) {
+        this.callbacks.onClose();
+      }
+    });
     this.modalEl.addEventListener('mousedown', (e) => e.stopPropagation());
     this.modalEl.querySelector('#pt-close')!.addEventListener('click', () => this.callbacks.onClose());
     this.modalEl.querySelector('#pt-zoom-in')!.addEventListener('click', () => {
@@ -95,7 +106,7 @@ export class PassiveTreePanel {
 
   public setOpen(open: boolean, state?: GameState): void {
     this.open = open;
-    this.modalEl.classList.toggle('hidden', !open);
+    this.backdropEl.classList.toggle('hidden', !open);
     if (!open) {
       this.tooltip.hide();
       return;
@@ -115,10 +126,15 @@ export class PassiveTreePanel {
   private resizeCanvas(): void {
     const wrap = this.canvas.parentElement!;
     const rect = wrap.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.max(300, Math.floor(rect.width * dpr));
-    this.canvas.height = Math.max(240, Math.floor(rect.height * dpr));
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const targetW = Math.max(300, Math.floor(rect.width * dpr));
+    const targetH = Math.max(240, Math.floor(rect.height * dpr));
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
   }
 
   private bindCanvasEvents(): void {
@@ -207,6 +223,19 @@ export class PassiveTreePanel {
         this.draw();
       }
     });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const wrap = this.canvas.parentElement;
+      if (wrap) {
+        const ro = new ResizeObserver(() => {
+          if (this.open) {
+            this.resizeCanvas();
+            this.draw();
+          }
+        });
+        ro.observe(wrap);
+      }
+    }
   }
 
   private nodeRadius(node: PassiveNode): number {
@@ -236,6 +265,7 @@ export class PassiveTreePanel {
     const state = this.latestState;
     if (!state) return;
 
+    this.resizeCanvas();
     const rect = this.canvas.getBoundingClientRect();
     const w = rect.width;
     const h = rect.height;

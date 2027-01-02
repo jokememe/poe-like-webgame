@@ -37,16 +37,22 @@ export class GemPanel {
         <h3>Skill &amp; Support Gems</h3>
         <button id="btn-close-gems" class="close-btn" type="button">✕</button>
       </div>
-      <div id="gem-panel-status" class="gem-status-hint">
-        Select a Support Gem below, then click any compatible Skill Socket to link it. Click a linked socket to unsocket.
+
+      <div class="panel-body">
+        <div class="panel-section">
+          <div class="section-title">Active Skill Links <span class="section-hint">(3 Support Sockets each)</span></div>
+          <div id="gem-skills-list" class="gem-skills-list"></div>
+        </div>
+        <div class="panel-section">
+          <div class="section-title">Support Gem Stash <span class="section-hint">(Dropped by Elites, Chests &amp; Boss)</span></div>
+          <div id="gem-stash-grid" class="gem-stash-grid"></div>
+        </div>
       </div>
-      <div class="panel-section">
-        <div class="section-title">Active Skill Links <span class="section-hint">(3 Support Sockets each)</span></div>
-        <div id="gem-skills-list" class="gem-skills-list"></div>
-      </div>
-      <div class="panel-section">
-        <div class="section-title">Support Gem Stash <span class="section-hint">(Dropped by Elites, Chests &amp; Boss)</span></div>
-        <div id="gem-stash-grid" class="gem-stash-grid"></div>
+
+      <div class="panel-footer">
+        <div id="gem-panel-status" class="gem-status-hint">
+          Select a Support Gem in your stash, then click any compatible Skill Socket to link it. Click a linked socket to unsocket.
+        </div>
       </div>
     `;
     root.appendChild(this.panelEl);
@@ -105,7 +111,7 @@ export class GemPanel {
       this.statusEl.classList.add('has-selection');
     } else {
       this.statusEl.textContent =
-        'Click a Support Gem below to select it, then click a Skill Socket to link. Click a filled socket to unsocket.';
+        'Click a Support Gem in your stash to select it, then click a Skill Socket to link. Click a filled socket to unsocket.';
       this.statusEl.classList.remove('has-selection');
     }
 
