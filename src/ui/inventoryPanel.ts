@@ -39,19 +39,24 @@ export class InventoryPanel {
         <button id="btn-close-inv" class="close-btn" type="button">✕</button>
       </div>
 
-      <div class="panel-section">
-        <div class="section-title">Equipped Gear <span class="section-hint">(Click to Unequip)</span></div>
-        <div id="equip-grid" class="equip-grid"></div>
+      <div class="panel-body">
+        <div class="panel-section">
+          <div class="section-title">Equipped Gear <span class="section-hint">(Click to Unequip)</span></div>
+          <div id="equip-grid" class="equip-grid"></div>
+        </div>
+
+        <div class="panel-section">
+          <div class="section-title">Character Stats</div>
+          <div id="stats-grid" class="stats-grid"></div>
+        </div>
+
+        <div class="panel-section">
+          <div class="section-title">Backpack <span id="inv-count" class="section-hint">0 / ${MAX_INVENTORY_SIZE}</span></div>
+          <div id="inv-grid" class="inv-grid"></div>
+        </div>
       </div>
 
-      <div class="panel-section">
-        <div class="section-title">Character Stats</div>
-        <div id="stats-grid" class="stats-grid"></div>
-      </div>
-
-      <div class="panel-section">
-        <div class="section-title">Backpack <span id="inv-count" class="section-hint">0 / ${MAX_INVENTORY_SIZE}</span></div>
-        <div id="inv-grid" class="inv-grid"></div>
+      <div class="panel-footer">
         <div class="inv-footer-hint">Left-click item to Equip · Right-click to Drop</div>
       </div>
     `;
