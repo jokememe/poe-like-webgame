@@ -180,9 +180,26 @@ export interface Enemy {
   facing: number;
 }
 
+export type DeathAttackKind =
+  | 'melee'
+  | 'projectile'
+  | 'bossSlam'
+  | 'bossSunder'
+  | 'bossNova'
+  | 'unknown';
+
+export interface DeathInfo {
+  killerName: string;
+  attackName: string;
+  attackKind: DeathAttackKind;
+  damage: number;
+  time: number;
+}
+
 export interface BossTelegraph {
   id: string;
   bossId: string;
+  bossName?: string;
   kind: 'slam' | 'sunder' | 'nova';
   x: number;
   y: number;
@@ -200,6 +217,9 @@ export interface Projectile {
   id: string;
   owner: 'player' | 'enemy';
   skillId?: SkillId;
+  sourceName?: string;
+  attackName?: string;
+  attackKind?: DeathAttackKind;
   x: number;
   y: number;
   vx: number;
@@ -513,5 +533,6 @@ export interface GameState {
   hoveredEnemyId: string | null;
   hoveredLootId: string | null;
   hoveredGemId: string | null;
+  deathInfo: DeathInfo | null;
   world: WorldMap;
 }

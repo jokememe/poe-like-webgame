@@ -25,8 +25,10 @@ import {
   refundPassiveNode,
 } from './passiveTree';
 import { computeCharacterStats, xpRequiredForLevel } from './stats';
+import { clearSavedRun } from './save';
 import type {
   BossTelegraph,
+  DeathAttackKind,
   DestructibleProp,
   DungeonChest,
   DungeonShrine,
@@ -52,6 +54,12 @@ export const MAX_GROUND_DECALS = 64;
 export const SKILL_BUFFER_WINDOW = 0.12; // 120ms skill input buffer
 
 let nextEntityUid = 1;
+
+export function advanceEntityUid(minNext: number): void {
+  if (Number.isFinite(minNext) && minNext > nextEntityUid) {
+    nextEntityUid = Math.floor(minNext);
+  }
+}
 
 function uid(prefix: string): string {
   return `${prefix}_${nextEntityUid++}`;
@@ -213,6 +221,7 @@ export function createInitialGameState(seed?: number): GameState {
     hoveredEnemyId: null,
     hoveredLootId: null,
     hoveredGemId: null,
+    deathInfo: null,
     world,
   };
 
@@ -247,6 +256,7 @@ export function descendToNextFloor(state: GameState, seed?: number): boolean {
   state.hoveredEnemyId = null;
   state.hoveredLootId = null;
   state.hoveredGemId = null;
+  state.deathInfo = null;
 
   state.player.x = generated.spawnPoint.x;
   state.player.y = generated.spawnPoint.y;
@@ -1411,6 +1421,9 @@ function updateEnemies(state: GameState, dt: number): void {
         state.projectiles.push({
           id: uid('eproj'),
           owner: 'enemy',
+          sourceName: enemy.name,
+          attackName: enemy.isElite ? 'Empowered Bolt' : 'Dark Arrow',
+          attackKind: 'projectile',
           x: enemy.x + (dx / dist) * (enemy.radius + 6),
           y: enemy.y + (dy / dist) * (enemy.radius + 6),
           vx: (dx / dist) * projSpeed,
@@ -1425,7 +1438,16 @@ function updateEnemies(state: GameState, dt: number): void {
           trailColor: '#7b3fa8',
         });
       } else {
-        damagePlayer(state, enemy.damage, enemy);
+        damagePlayer(state, enemy.damage, enemy, {
+          killerName: enemy.name,
+          attackName:
+            enemy.kind === 'brute'
+              ? 'Crushing Blow'
+              : enemy.isBoss
+                ? 'Warden Strike'
+                : 'Melee Strike',
+          attackKind: 'melee',
+        });
       }
     }
   }
@@ -1494,6 +1516,7 @@ function updateBossBehavior(
     state.bossTelegraphs.push({
       id: uid('tel'),
       bossId: boss.id,
+      bossName: boss.name,
       kind: 'slam',
       x: slamX,
       y: slamY,
@@ -1511,6 +1534,7 @@ function updateBossBehavior(
     state.bossTelegraphs.push({
       id: uid('tel'),
       bossId: boss.id,
+      bossName: boss.name,
       kind: 'sunder',
       x: boss.x,
       y: boss.y,
@@ -1528,6 +1552,7 @@ function updateBossBehavior(
     state.bossTelegraphs.push({
       id: uid('tel'),
       bossId: boss.id,
+      bossName: boss.name,
       kind: 'nova',
       x: boss.x,
       y: boss.y,
@@ -1577,7 +1602,12 @@ function detonateBossTelegraph(state: GameState, t: BossTelegraph): void {
     spawnParticles(state, t.x, t.y, 28, '#ff5938', 240, 'spark');
 
     if (Math.hypot(player.x - t.x, player.y - t.y) <= t.radius + player.radius) {
-      damagePlayer(state, t.damage);
+      const boss = state.enemies.find((e) => e.id === t.bossId);
+      damagePlayer(state, t.damage, boss, {
+        killerName: t.bossName ?? boss?.name ?? 'Malakor, the Ashen Warden',
+        attackName: 'Ashen Slam',
+        attackKind: 'bossSlam',
+      });
     }
   } else if (t.kind === 'sunder') {
     state.effects.push({
@@ -1606,7 +1636,12 @@ function detonateBossTelegraph(state: GameState, t: BossTelegraph): void {
     const along = relX * cosA + relY * sinA;
     const perp = Math.abs(-relX * sinA + relY * cosA);
     if (along >= 0 && along <= t.length + player.radius && perp <= t.width * 0.5 + player.radius) {
-      damagePlayer(state, t.damage);
+      const boss = state.enemies.find((e) => e.id === t.bossId);
+      damagePlayer(state, t.damage, boss, {
+        killerName: t.bossName ?? boss?.name ?? 'Malakor, the Ashen Warden',
+        attackName: 'Sunder Wave',
+        attackKind: 'bossSunder',
+      });
     }
   } else if (t.kind === 'nova') {
     state.effects.push({
@@ -1625,11 +1660,18 @@ function detonateBossTelegraph(state: GameState, t: BossTelegraph): void {
     // Launch radial fire orb barrage (12 orbs)
     const orbCount = 12;
     const orbSpeed = 300;
+    const bossName =
+      t.bossName ??
+      state.enemies.find((e) => e.id === t.bossId)?.name ??
+      'Malakor, the Ashen Warden';
     for (let k = 0; k < orbCount; k++) {
       const a = t.angle + (k / orbCount) * Math.PI * 2;
       state.projectiles.push({
         id: uid('bproj'),
         owner: 'enemy',
+        sourceName: bossName,
+        attackName: 'Ashen Nova',
+        attackKind: 'bossNova',
         x: t.x + Math.cos(a) * 32,
         y: t.y + Math.sin(a) * 32,
         vx: Math.cos(a) * orbSpeed,
@@ -1709,7 +1751,11 @@ function updateProjectiles(state: GameState, dt: number): void {
       }
     } else {
       if (Math.hypot(player.x - p.x, player.y - p.y) <= player.radius + p.radius) {
-        damagePlayer(state, p.damage);
+        damagePlayer(state, p.damage, undefined, {
+          killerName: p.sourceName ?? 'Dungeon Foe',
+          attackName: p.attackName ?? 'Ranged Bolt',
+          attackKind: p.attackKind ?? 'projectile',
+        });
         remove = true;
       } else if (hitObstacle || p.lifeTime >= p.maxLifeTime) {
         remove = true;
@@ -2002,7 +2048,18 @@ function grantXp(state: GameState, amount: number, x: number, y: number): void {
   }
 }
 
-function damagePlayer(state: GameState, rawEnemyDamage: number, attacker?: Enemy): void {
+interface DamageSource {
+  killerName: string;
+  attackName: string;
+  attackKind: DeathAttackKind;
+}
+
+function damagePlayer(
+  state: GameState,
+  rawEnemyDamage: number,
+  attacker?: Enemy,
+  source?: DamageSource
+): void {
   const { player } = state;
   if (player.dead || player.invulnTimer > 0) return;
 
@@ -2028,6 +2085,14 @@ function damagePlayer(state: GameState, rawEnemyDamage: number, attacker?: Enemy
   if (player.life <= 0) {
     player.dead = true;
     player.moveTarget = null;
+    state.deathInfo = {
+      killerName: source?.killerName ?? attacker?.name ?? 'Unknown Foe',
+      attackName: source?.attackName ?? 'Fatal Blow',
+      attackKind: source?.attackKind ?? 'unknown',
+      damage: roll.amount,
+      time: state.time,
+    };
+    clearSavedRun();
     spawnParticles(state, player.x, player.y, 28, '#c91e2e', 185);
   }
 }

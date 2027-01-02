@@ -122,6 +122,24 @@ export const HUD_SVG_ICONS = {
       <path d="M7.5 3.5 L7.5 14.5 M12.5 5.5 L12.5 16.5" stroke="#c9a15a" stroke-width="1" opacity="0.65"/>
       <circle cx="10" cy="9.8" r="1.6" fill="#ff5a42"/>
     </svg>`,
+  restart: `
+    <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M4.6 9.5 A5.8 5.8 0 1 1 6.2 14.1" stroke="#ffb3ae" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M3.2 6.4 L4.4 10.2 L8.1 8.9" stroke="#edc06b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+  skull: `
+    <svg class="svg-icon death-section-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M10 2.5 C6 2.5, 3.5 5.4, 3.5 9.2 C3.5 11.4, 4.6 13.1, 6.2 14.1 L6.2 16.8 C6.2 17.3, 6.6 17.7, 7.1 17.7 L12.9 17.7 C13.4 17.7, 13.8 17.3, 13.8 16.8 L13.8 14.1 C15.4 13.1, 16.5 11.4, 16.5 9.2 C16.5 5.4, 14 2.5, 10 2.5 Z" stroke="#edc06b" stroke-width="1.4" fill="rgba(237, 192, 107, 0.1)"/>
+      <circle cx="7.4" cy="9.5" r="1.5" fill="#edc06b"/>
+      <circle cx="12.6" cy="9.5" r="1.5" fill="#edc06b"/>
+      <path d="M8.5 14.8 L8.5 17.4 M11.5 14.8 L11.5 17.4" stroke="#edc06b" stroke-width="1.2"/>
+    </svg>`,
+  swords: `
+    <svg class="svg-icon death-section-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M4 16 L15 4 L17 3 L16 5 L5 17 Z" fill="#edc06b" opacity="0.85"/>
+      <path d="M16 16 L5 4 L3 3 L4 5 L15 17 Z" fill="#d2c5b2" opacity="0.85"/>
+      <path d="M3.5 13 L7 16.5 M16.5 13 L13 16.5" stroke="#edc06b" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>`,
 };
 
 export function createGlobeBezelSvg(kind: 'life' | 'mana'): string {

@@ -264,6 +264,12 @@ const ALL_SLOTS: EquipmentSlot[] = ['weapon', 'armor', 'ring', 'amulet'];
 
 let nextLootUid = 1;
 
+export function advanceLootUid(minNext: number): void {
+  if (Number.isFinite(minNext) && minNext > nextLootUid) {
+    nextLootUid = Math.floor(minNext);
+  }
+}
+
 function pickOne<T>(arr: readonly T[], rng: () => number): T {
   return arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
 }
