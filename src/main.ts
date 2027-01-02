@@ -219,7 +219,9 @@ window.addEventListener('resize', () => renderer.resize());
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+  const passiveOpen = passiveTreePanel.isOpen();
   if (
+    !passiveOpen &&
     ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)
   ) {
     e.preventDefault();
@@ -230,6 +232,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
 
   if (code === 'Tab') {
+    if (passiveOpen) return;
     minimap.toggleOverlay();
     sound.play({ kind: 'uiClick' });
     return;
