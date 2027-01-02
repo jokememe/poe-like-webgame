@@ -1,6 +1,17 @@
 import { SKILL_ORDER, SKILLS } from '../game/combat';
 import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
+import {
+  BUILTIN_PRESET_ORDER,
+  KEYBIND_ACTIONS,
+  KEYBIND_ACTION_META,
+  KEYBIND_PRESETS,
+  formatKeyCode,
+  type BuiltinPresetId,
+  type KeybindAction,
+  type KeybindSection,
+  type KeybindStore,
+} from '../game/keybinds';
 import type { GameState, SkillId } from '../game/types';
 import {
   FLASK_SVG_ICONS,
@@ -52,17 +63,28 @@ export class HudView {
   private gemBadgeEl!: HTMLElement;
   private lifeFlaskBtnEl!: HTMLButtonElement;
   private manaFlaskBtnEl!: HTMLButtonElement;
+  private lifeFlaskKeyEl!: HTMLElement;
+  private manaFlaskKeyEl!: HTMLElement;
   private lifeFlaskFillEl!: HTMLElement;
   private manaFlaskFillEl!: HTMLElement;
   private lifeFlaskChargesEl!: HTMLElement;
   private manaFlaskChargesEl!: HTMLElement;
+  private helpBtnEl!: HTMLButtonElement;
   private muteBtnEl!: HTMLButtonElement;
   private muteIconEl!: HTMLElement;
   private muteLabelEl!: HTMLElement;
+  private navKeyEls: Partial<Record<KeybindAction, HTMLElement>> = {};
+  private keybindRowEls: Partial<Record<KeybindAction, HTMLElement>> = {};
+  private keybindBtnEls: Partial<Record<KeybindAction, HTMLButtonElement>> = {};
+  private presetSelectEl!: HTMLSelectElement;
+  private customPresetOptionEl!: HTMLOptionElement;
+  private keybindStatusEl!: HTMLElement;
+  private capturingAction: KeybindAction | null = null;
   private skillEls: Record<
     SkillId,
     {
       btn: HTMLButtonElement;
+      keyEl: HTMLElement;
       manaEl: HTMLElement;
       pipsEl: HTMLElement;
       cdOverlay: HTMLElement;
@@ -72,6 +94,7 @@ export class HudView {
     SkillId,
     {
       btn: HTMLButtonElement;
+      keyEl: HTMLElement;
       manaEl: HTMLElement;
       pipsEl: HTMLElement;
       cdOverlay: HTMLElement;
@@ -87,7 +110,8 @@ export class HudView {
   constructor(
     root: HTMLElement,
     private callbacks: HudCallbacks,
-    private tooltip: TooltipController
+    private tooltip: TooltipController,
+    private keybinds: KeybindStore
   ) {
     root.innerHTML = `
       <div class="hud-top-left">
@@ -133,34 +157,34 @@ export class HudView {
         <button id="btn-inventory" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.inventory}
           <span>Inventory</span>
-          <kbd>I</kbd>
+          <kbd data-nav-action="toggleInventory">I</kbd>
         </button>
         <button id="btn-gems" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.gems}
           <span>Gems</span>
-          <kbd>K</kbd>
+          <kbd data-nav-action="toggleGems">K</kbd>
           <span id="gem-count-badge" class="badge gem-badge">3</span>
         </button>
         <button id="btn-passives" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.passives}
           <span>Passives</span>
-          <kbd>P</kbd>
+          <kbd data-nav-action="togglePassives">P</kbd>
           <span id="passive-points-badge" class="badge hidden">1</span>
         </button>
         <button id="btn-minimap" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.map}
           <span>Map</span>
-          <kbd>Tab</kbd>
+          <kbd data-nav-action="toggleMinimap">Tab</kbd>
         </button>
         <button id="btn-help" class="hud-nav-btn" type="button">
           ${HUD_SVG_ICONS.help}
           <span>Controls</span>
-          <kbd>H</kbd>
+          <kbd data-nav-action="toggleHelp">H</kbd>
         </button>
         <button id="btn-mute" class="hud-nav-btn" type="button" aria-label="Toggle Audio" aria-pressed="false" title="Toggle Audio (M)">
           <span id="mute-icon-wrap" class="mute-icon-wrap">${HUD_SVG_ICONS.audioOn}</span>
           <span id="mute-label">Audio</span>
-          <kbd>M</kbd>
+          <kbd data-nav-action="toggleMute">M</kbd>
         </button>
       </div>
 
@@ -189,13 +213,13 @@ export class HudView {
                   <span id="life-flask-fill" class="flask-level-fill life-level"></span>
                   <span class="flask-icon">${FLASK_SVG_ICONS.life}</span>
                   <span id="life-flask-charges" class="flask-charges">3/3</span>
-                  <span class="slot-key">F</span>
+                  <span id="life-flask-key" class="slot-key">F</span>
                 </button>
                 <button id="btn-mana-flask" class="flask-btn mana-flask" type="button" title="Mana Flask (G)">
                   <span id="mana-flask-fill" class="flask-level-fill mana-level"></span>
                   <span class="flask-icon">${FLASK_SVG_ICONS.mana}</span>
                   <span id="mana-flask-charges" class="flask-charges">3/3</span>
-                  <span class="slot-key">G</span>
+                  <span id="mana-flask-key" class="slot-key">G</span>
                 </button>
               </div>
 
@@ -236,26 +260,39 @@ export class HudView {
       </div>
 
       <div id="help-modal" class="modal-backdrop hidden">
-        <div class="help-modal">
-          <div class="panel-header">
-            <h3>Controls &amp; Dungeon Guide</h3>
-            <button id="btn-close-help" class="close-btn" type="button">✕</button>
+        <div class="help-modal" role="dialog" aria-modal="true" aria-labelledby="controls-modal-title">
+          <div class="keybind-modal-header">
+            <div class="keybind-title-group">
+              ${HUD_SVG_ICONS.keyboard}
+              <h3 id="controls-modal-title">Controls &amp; Keybindings</h3>
+            </div>
+            <button id="btn-close-help" class="close-btn" type="button" aria-label="Close Controls">✕</button>
           </div>
-          <div class="controls-grid">
-            <div class="ctrl-row"><kbd>WASD / Arrows</kbd><span>Move Exile smoothly (isometric aligned)</span></div>
-            <div class="ctrl-row"><kbd>LMB / Hold</kbd><span>Move, loot, interact, or Cleave enemy</span></div>
-            <div class="ctrl-row"><kbd>Q / 1</kbd><span>Cleave — Melee arc, shatters barrels &amp; urns</span></div>
-            <div class="ctrl-row"><kbd>RMB / 2</kbd><span>Fireball — Explosive projectile (link LMP/Chain)</span></div>
-            <div class="ctrl-row"><kbd>E / 3</kbd><span>Frost Nova — Chilling AoE ring / Interact</span></div>
-            <div class="ctrl-row"><kbd>Space / R / 4</kbd><span>Flame Dash — Blink + invulnerability frames</span></div>
-            <div class="ctrl-row"><kbd>F / G</kbd><span>Drink Life / Mana Flask (refills on kills)</span></div>
-            <div class="ctrl-row"><kbd>Z</kbd><span>Quick-loot nearest ground item or Support Gem</span></div>
-            <div class="ctrl-row"><kbd>Tab</kbd><span>Toggle translucent Overlay Minimap</span></div>
-            <div class="ctrl-row"><kbd>K</kbd><span>Skill &amp; Support Gems Linking Panel</span></div>
-            <div class="ctrl-row"><kbd>I</kbd><span>Inventory &amp; Equipment (hover to compare)</span></div>
-            <div class="ctrl-row"><kbd>P / T</kbd><span>Passive Skill Tree (Pan &amp; Zoom)</span></div>
-            <div class="ctrl-row"><kbd>M</kbd><span>Toggle Audio Mute</span></div>
-            <div class="ctrl-row"><kbd>Esc</kbd><span>Close active panel or overlay</span></div>
+          <div class="keybind-toolbar">
+            <div class="keybind-preset-wrap">
+              <label for="keybind-preset-select" class="keybind-preset-label">PRESET</label>
+              <select id="keybind-preset-select" class="keybind-preset-select">
+                ${BUILTIN_PRESET_ORDER.map(
+                  (id) => `<option value="${id}">${KEYBIND_PRESETS[id].name}</option>`
+                ).join('')}
+                <option value="custom" hidden>Custom</option>
+              </select>
+            </div>
+            <button id="btn-reset-keybinds" class="keybind-reset-btn" type="button">Reset to Defaults</button>
+          </div>
+          <div class="keybind-columns">
+            <div class="keybind-column">
+              ${this.renderKeybindSection('combat', 'Combat Skills')}
+              ${this.renderKeybindSection('flasks', 'Flasks & Utility')}
+            </div>
+            <div class="keybind-column">
+              ${this.renderKeybindSection('movement', 'Movement')}
+              ${this.renderKeybindSection('panels', 'Panels')}
+            </div>
+          </div>
+          <div class="keybind-footer">
+            <span class="keybind-footer-hint">Esc cancels capture · Conflicting keys swap automatically</span>
+            <span id="keybind-status" class="keybind-status">Ready</span>
           </div>
         </div>
       </div>
@@ -288,16 +325,56 @@ export class HudView {
     this.gemBadgeEl = root.querySelector('#gem-count-badge')!;
     this.lifeFlaskBtnEl = root.querySelector('#btn-life-flask')!;
     this.manaFlaskBtnEl = root.querySelector('#btn-mana-flask')!;
+    this.lifeFlaskKeyEl = root.querySelector('#life-flask-key')!;
+    this.manaFlaskKeyEl = root.querySelector('#mana-flask-key')!;
     this.lifeFlaskFillEl = root.querySelector('#life-flask-fill')!;
     this.manaFlaskFillEl = root.querySelector('#mana-flask-fill')!;
     this.lifeFlaskChargesEl = root.querySelector('#life-flask-charges')!;
     this.manaFlaskChargesEl = root.querySelector('#mana-flask-charges')!;
+    this.helpBtnEl = root.querySelector('#btn-help')!;
     this.muteBtnEl = root.querySelector('#btn-mute')!;
     this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
     this.muteLabelEl = root.querySelector('#mute-label')!;
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
+    this.presetSelectEl = root.querySelector('#keybind-preset-select')!;
+    this.customPresetOptionEl = this.presetSelectEl.querySelector('option[value="custom"]')!;
+    this.keybindStatusEl = root.querySelector('#keybind-status')!;
+
+    root.querySelectorAll<HTMLElement>('[data-nav-action]').forEach((el) => {
+      const action = el.dataset.navAction as KeybindAction | undefined;
+      if (action) {
+        this.navKeyEls[action] = el;
+      }
+    });
+
+    root.querySelectorAll<HTMLElement>('.keybind-row[data-action]').forEach((row) => {
+      const action = row.dataset.action as KeybindAction | undefined;
+      const btn = row.querySelector<HTMLButtonElement>('.keybind-btn');
+      if (action && btn) {
+        this.keybindRowEls[action] = row;
+        this.keybindBtnEls[action] = btn;
+        btn.addEventListener('click', () => this.beginCapture(action));
+      }
+    });
+
+    this.presetSelectEl.addEventListener('change', () => {
+      const val = this.presetSelectEl.value;
+      if (val !== 'custom' && val in KEYBIND_PRESETS) {
+        const presetId = val as BuiltinPresetId;
+        this.cancelCapture(false);
+        this.keybinds.applyPreset(presetId);
+        this.setKeybindStatus(`Preset applied: ${KEYBIND_PRESETS[presetId].name}`);
+      }
+      this.presetSelectEl.blur();
+    });
+
+    root.querySelector('#btn-reset-keybinds')!.addEventListener('click', () => {
+      this.cancelCapture(false);
+      this.keybinds.resetToDefaults();
+      this.setKeybindStatus('Defaults restored');
+    });
 
     const skillBar = root.querySelector('#skill-bar')!;
     for (const skillId of SKILL_ORDER) {
@@ -309,26 +386,30 @@ export class HudView {
         <span class="skill-icon">${SKILL_SVG_ICONS[skillId]}</span>
         <span class="skill-mana">${def.manaCost > 0 ? def.manaCost : ''}</span>
         <span class="skill-link-pips"></span>
-        <span class="slot-key">${def.hotkey.split(' ')[0]}</span>
+        <span class="slot-key">${this.keybinds.getPrimaryLabel(skillId)}</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
       `;
       btn.addEventListener('click', () => this.callbacks.onCastSkill(skillId));
       btn.addEventListener('mousemove', (e) => {
         const eff = this.latestState ? getEffectiveSkill(this.latestState, skillId) : undefined;
-        this.tooltip.showSkill(def, e.clientX, e.clientY, eff);
+        this.tooltip.showSkill(def, e.clientX, e.clientY, eff, this.keybinds.formatSkillHotkey(skillId));
       });
       btn.addEventListener('mouseleave', () => this.tooltip.hide());
       skillBar.appendChild(btn);
 
       this.skillEls[skillId] = {
         btn,
+        keyEl: btn.querySelector('.slot-key')!,
         manaEl: btn.querySelector('.skill-mana')!,
         pipsEl: btn.querySelector('.skill-link-pips')!,
         cdOverlay: btn.querySelector('.skill-cd-overlay')!,
         cdText: btn.querySelector('.skill-cd-text')!,
       };
     }
+
+    this.keybinds.subscribe(() => this.syncKeybindLabels());
+    this.syncKeybindLabels();
 
     root.querySelector('#btn-life-flask')!.addEventListener('click', () =>
       this.callbacks.onUseFlask('life')
@@ -366,10 +447,180 @@ export class HudView {
   public setHelpOpen(open: boolean): void {
     this.helpOpen = open;
     this.helpModalEl.classList.toggle('hidden', !open);
+    this.helpBtnEl.classList.toggle('is-active', open);
+    if (!open) {
+      this.cancelCapture(false);
+    } else {
+      this.syncKeybindLabels();
+      if (!this.capturingAction) {
+        this.setKeybindStatus('Ready');
+      }
+    }
   }
 
   public isHelpOpen(): boolean {
     return this.helpOpen;
+  }
+
+  public isCapturingKeybind(): boolean {
+    return this.helpOpen && this.capturingAction !== null;
+  }
+
+  public handleKeyCapture(code: string): void {
+    const action = this.capturingAction;
+    if (!action) return;
+
+    if (code === 'Escape') {
+      this.cancelCapture(true);
+      return;
+    }
+
+    const result = this.keybinds.rebind(action, code);
+    if (result.rejectedReason === 'reserved') {
+      this.setKeybindStatus('Key is reserved — press another key');
+      return;
+    }
+
+    this.capturingAction = null;
+    this.syncKeybindLabels();
+
+    const actionLabel = KEYBIND_ACTION_META[action].label;
+    const keyLabel = formatKeyCode(code);
+    if (result.swappedWith) {
+      const otherLabel = KEYBIND_ACTION_META[result.swappedWith.action].label;
+      this.setKeybindStatus(`Swapped ${keyLabel} with ${otherLabel}`);
+    } else if (result.changed) {
+      this.setKeybindStatus(`Bound ${actionLabel} to ${keyLabel}`);
+    } else {
+      this.setKeybindStatus(`${actionLabel} kept as ${keyLabel}`);
+    }
+  }
+
+  private renderKeybindSection(section: KeybindSection, title: string): string {
+    const rows = KEYBIND_ACTIONS.filter((item) => item.section === section)
+      .map(
+        (item) => `
+        <div class="keybind-row" data-action="${item.action}">
+          <span class="keybind-action-label">${item.label}</span>
+          <button class="keybind-btn" type="button" data-action="${item.action}">—</button>
+        </div>`
+      )
+      .join('');
+
+    return `
+      <div class="keybind-section">
+        <h4 class="keybind-section-title">${title}</h4>
+        <div class="keybind-list">${rows}</div>
+      </div>`;
+  }
+
+  private beginCapture(action: KeybindAction): void {
+    if (this.capturingAction === action) return;
+    if (this.capturingAction) {
+      this.clearCaptureVisuals(this.capturingAction);
+    }
+    this.capturingAction = action;
+    const row = this.keybindRowEls[action];
+    const btn = this.keybindBtnEls[action];
+    if (row) row.classList.add('is-capturing');
+    if (btn) {
+      btn.classList.add('is-capturing');
+      btn.setAttribute('data-capturing', 'true');
+      btn.textContent = 'Press any key...';
+      btn.blur();
+    }
+    this.setKeybindStatus(`Awaiting input for ${KEYBIND_ACTION_META[action].label}`);
+  }
+
+  private cancelCapture(showCancelledStatus: boolean): void {
+    if (!this.capturingAction) return;
+    const prev = this.capturingAction;
+    this.capturingAction = null;
+    this.clearCaptureVisuals(prev);
+    this.syncKeybindLabels();
+    if (showCancelledStatus) {
+      this.setKeybindStatus('Capture cancelled');
+    }
+  }
+
+  private clearCaptureVisuals(action: KeybindAction): void {
+    const row = this.keybindRowEls[action];
+    const btn = this.keybindBtnEls[action];
+    if (row) row.classList.remove('is-capturing');
+    if (btn) {
+      btn.classList.remove('is-capturing');
+      btn.removeAttribute('data-capturing');
+    }
+  }
+
+  private setKeybindStatus(message: string): void {
+    this.keybindStatusEl.textContent = message;
+  }
+
+  public syncKeybindLabels(): void {
+    // Top-right nav badges
+    const navActions: KeybindAction[] = [
+      'toggleInventory',
+      'toggleGems',
+      'togglePassives',
+      'toggleMinimap',
+      'toggleHelp',
+      'toggleMute',
+    ];
+    for (const action of navActions) {
+      const kbd = this.navKeyEls[action];
+      if (kbd) {
+        kbd.textContent = this.keybinds.getPrimaryLabel(action);
+      }
+    }
+    this.muteBtnEl.title = `Toggle Audio (${this.keybinds.getPrimaryLabel('toggleMute')})`;
+
+    // Flasks
+    const lifeKey = this.keybinds.getPrimaryLabel('lifeFlask');
+    const manaKey = this.keybinds.getPrimaryLabel('manaFlask');
+    this.lifeFlaskKeyEl.textContent = lifeKey;
+    this.manaFlaskKeyEl.textContent = manaKey;
+    this.lifeFlaskBtnEl.title = `Life Flask (${lifeKey})`;
+    this.manaFlaskBtnEl.title = `Mana Flask (${manaKey})`;
+
+    // Skill bar
+    for (const skillId of SKILL_ORDER) {
+      const ui = this.skillEls[skillId];
+      if (ui) {
+        ui.keyEl.textContent = this.keybinds.getPrimaryLabel(skillId);
+      }
+    }
+
+    // Controls modal keycaps
+    for (const item of KEYBIND_ACTIONS) {
+      const row = this.keybindRowEls[item.action];
+      const btn = this.keybindBtnEls[item.action];
+      if (!btn || !row) continue;
+
+      if (this.capturingAction === item.action) {
+        row.classList.add('is-capturing');
+        btn.classList.add('is-capturing');
+        btn.setAttribute('data-capturing', 'true');
+        btn.textContent = 'Press any key...';
+      } else {
+        row.classList.remove('is-capturing');
+        btn.classList.remove('is-capturing');
+        btn.removeAttribute('data-capturing');
+        btn.textContent = this.keybinds.getPrimaryLabel(item.action);
+      }
+    }
+
+    // Preset selector
+    const presetId = this.keybinds.getPresetId();
+    if (presetId === 'custom') {
+      const baseName = KEYBIND_PRESETS[this.keybinds.getBasePresetId()].name;
+      this.customPresetOptionEl.hidden = false;
+      this.customPresetOptionEl.textContent = `Custom (${baseName})`;
+      this.presetSelectEl.value = 'custom';
+    } else {
+      this.customPresetOptionEl.hidden = true;
+      this.presetSelectEl.value = presetId;
+    }
   }
 
   public update(state: GameState): void {
