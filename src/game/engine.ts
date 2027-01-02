@@ -272,17 +272,16 @@ function populateDungeonEnemies(state: GameState): void {
   const dungeon = state.world.dungeon;
   if (!dungeon) return;
 
+  let bossRoom: (typeof dungeon.rooms)[number] | null = null;
+
   for (const room of dungeon.rooms) {
     if (room.kind === 'entrance') {
-      // Small welcoming vanguard near the far corner of the entrance hall
-      spawnRoomEnemy(state, 'thrall', false, room.cx + 150, room.cy - 95, room.id);
-      spawnRoomEnemy(state, 'thrall', false, room.cx + 130, room.cy + 115, room.id);
-      spawnRoomEnemy(state, 'archer', false, room.cx - 165, room.cy - 110, room.id);
+      // Keep the entrance hall combat-free as a safe sanctuary
       continue;
     }
 
     if (room.kind === 'boss') {
-      spawnBoss(state, room.cx, room.cy, room.id);
+      bossRoom = room;
       continue;
     }
 
@@ -301,6 +300,10 @@ function populateDungeonEnemies(state: GameState): void {
       );
       spawnRoomEnemy(state, kind, isElite, pos.x, pos.y, room.id);
     }
+  }
+
+  if (bossRoom) {
+    spawnBoss(state, bossRoom.cx, bossRoom.cy, bossRoom.id);
   }
 }
 

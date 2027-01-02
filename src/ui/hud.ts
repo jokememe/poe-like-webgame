@@ -26,6 +26,7 @@ export class HudView {
   private floorEl!: HTMLElement;
   private killsEl!: HTMLElement;
   private levelEl!: HTMLElement;
+  private pausedBadgeEl!: HTMLElement;
   private buffsEl!: HTMLElement;
   private waveBannerEl!: HTMLElement;
   private bossBarEl!: HTMLElement;
@@ -97,6 +98,10 @@ export class HudView {
             <span>Slain <strong id="hud-kills">0</strong></span>
             <span>Lv <strong id="hud-level">1</strong></span>
           </div>
+        </div>
+        <div id="hud-paused-badge" class="hud-paused-badge hidden" role="status" aria-live="polite">
+          <span class="paused-icon" aria-hidden="true">❚❚</span>
+          <span>PAUSED</span>
         </div>
         <div id="hud-buffs" class="hud-buffs"></div>
       </div>
@@ -273,6 +278,7 @@ export class HudView {
     this.floorEl = root.querySelector('#hud-floor')!;
     this.killsEl = root.querySelector('#hud-kills')!;
     this.levelEl = root.querySelector('#hud-level')!;
+    this.pausedBadgeEl = root.querySelector('#hud-paused-badge')!;
     this.buffsEl = root.querySelector('#hud-buffs')!;
     this.waveBannerEl = root.querySelector('#hud-wave-banner')!;
     this.bossBarEl = root.querySelector('#hud-boss-bar')!;
@@ -371,6 +377,10 @@ export class HudView {
     this.muteLabelEl.textContent = muted ? 'Muted' : 'Audio';
   }
 
+  public setPaused(paused: boolean): void {
+    this.pausedBadgeEl.classList.toggle('hidden', !paused);
+  }
+
   public setHelpOpen(open: boolean): void {
     this.helpOpen = open;
     this.helpModalEl.classList.toggle('hidden', !open);
@@ -387,6 +397,7 @@ export class HudView {
     this.floorEl.textContent = `${state.floor}`;
     this.killsEl.textContent = `${state.kills}`;
     this.levelEl.textContent = `${player.level}`;
+    this.setPaused(state.paused);
 
     // Active Shrine Buff pills
     if (player.activeBuffs.length > 0) {
