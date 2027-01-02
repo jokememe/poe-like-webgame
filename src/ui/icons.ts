@@ -124,28 +124,99 @@ export const HUD_SVG_ICONS = {
     </svg>`,
 };
 
-export const GLOBE_FILIGREE_SVG = `
-  <svg class="globe-bezel-svg" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+export function createGlobeBezelSvg(kind: 'life' | 'mana'): string {
+  const id = kind;
+  const bounceColor = kind === 'life' ? '#a62834' : '#3566b8';
+  return `
+  <svg class="globe-bezel-svg" viewBox="0 0 132 132" fill="none" aria-hidden="true">
     <defs>
-      <linearGradient id="bezelGold" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#f2d388"/>
-        <stop offset="35%" stop-color="#9c7a42"/>
-        <stop offset="70%" stop-color="#5e4726"/>
-        <stop offset="100%" stop-color="#c9a258"/>
+      <linearGradient id="ironOuter-${id}" x1="18" y1="10" x2="114" y2="122" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#585d6a"/>
+        <stop offset="28%" stop-color="#2e313b"/>
+        <stop offset="62%" stop-color="#171920"/>
+        <stop offset="88%" stop-color="#323640"/>
+        <stop offset="100%" stop-color="#4b505c"/>
+      </linearGradient>
+      <linearGradient id="ironInner-${id}" x1="110" y1="18" x2="22" y2="114" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#15171d"/>
+        <stop offset="45%" stop-color="#393d47"/>
+        <stop offset="100%" stop-color="#1c1e26"/>
+      </linearGradient>
+      <linearGradient id="bronzeTrim-${id}" x1="20" y1="14" x2="112" y2="118" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#877255"/>
+        <stop offset="40%" stop-color="#4d3f2e"/>
+        <stop offset="72%" stop-color="#2c241b"/>
+        <stop offset="100%" stop-color="#766248"/>
+      </linearGradient>
+      <linearGradient id="glassCrescent-${id}" x1="24" y1="22" x2="72" y2="62" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.26"/>
+        <stop offset="45%" stop-color="#e8eef8" stop-opacity="0.1"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="glassBounce-${id}" x1="106" y1="104" x2="74" y2="86" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="${bounceColor}" stop-opacity="0.28"/>
+        <stop offset="55%" stop-color="#c9d4e8" stop-opacity="0.09"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
       </linearGradient>
     </defs>
-    <circle cx="64" cy="64" r="59.5" stroke="#181214" stroke-width="3"/>
-    <circle cx="64" cy="64" r="56" stroke="url(#bezelGold)" stroke-width="5.2"/>
-    <circle cx="64" cy="64" r="52.5" stroke="#241b16" stroke-width="1.6"/>
-    <circle cx="64" cy="64" r="50.8" stroke="#e9c878" stroke-width="0.9" opacity="0.72"/>
-    <path d="M64 1 L69 11 L64 15 L59 11 Z" fill="#e8c370" stroke="#2a1d0d" stroke-width="1.1"/>
-    <path d="M64 127 L69 117 L64 113 L59 117 Z" fill="#d9b263" stroke="#2a1d0d" stroke-width="1.1"/>
-    <path d="M1 64 L11 59 L15 64 L11 69 Z" fill="#d9b263" stroke="#2a1d0d" stroke-width="1.1"/>
-    <path d="M127 64 L117 59 L113 64 L117 69 Z" fill="#d9b263" stroke="#2a1d0d" stroke-width="1.1"/>
-    <circle cx="24" cy="24" r="3" fill="#e3bc6b" stroke="#2b1e10" stroke-width="1.1"/>
-    <circle cx="104" cy="24" r="3" fill="#e3bc6b" stroke="#2b1e10" stroke-width="1.1"/>
-    <circle cx="24" cy="104" r="3" fill="#c79f56" stroke="#2b1e10" stroke-width="1.1"/>
-    <circle cx="104" cy="104" r="3" fill="#c79f56" stroke="#2b1e10" stroke-width="1.1"/>
-    <path d="M30 34 A42 42 0 0 1 86 24" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.22"/>
+
+    <!-- Crisp optical glass specular crescent (upper-left) & subtle secondary arc -->
+    <path
+      d="M 27.5 54.5 A 41.5 41.5 0 0 1 77.5 25.5 A 44.5 44.5 0 0 0 32.5 58.5 Z"
+      fill="url(#glassCrescent-${id})"
+    />
+    <path
+      d="M 33 43 A 37 37 0 0 1 65 27.5"
+      stroke="#ffffff"
+      stroke-width="1.15"
+      stroke-linecap="round"
+      opacity="0.2"
+    />
+    <!-- Faint lower-right internal bounce reflection -->
+    <path
+      d="M 103 77 A 41 41 0 0 1 74 104.5"
+      stroke="url(#glassBounce-${id})"
+      stroke-width="2.2"
+      stroke-linecap="round"
+    />
+
+    <!-- Cast-iron outer recess shadow & primary forged-iron bevel ring -->
+    <circle cx="66" cy="66" r="61.5" stroke="#08080c" stroke-width="3.2"/>
+    <circle cx="66" cy="66" r="57.6" stroke="url(#ironOuter-${id})" stroke-width="4.6"/>
+    <!-- Dark recessed channel between outer and inner iron bevels -->
+    <circle cx="66" cy="66" r="54.2" stroke="#0c0c11" stroke-width="2"/>
+    <!-- Inner forged-iron collar -->
+    <circle cx="66" cy="66" r="52.4" stroke="url(#ironInner-${id})" stroke-width="1.9"/>
+    <!-- Subtle tarnished antique-bronze hairline accent lip -->
+    <circle cx="66" cy="66" r="50.9" stroke="url(#bronzeTrim-${id})" stroke-width="1.05" opacity="0.88"/>
+    <!-- Inner rim shadow against glass -->
+    <circle cx="66" cy="66" r="49.7" stroke="#050508" stroke-width="1.2" opacity="0.85"/>
+
+    <!-- Slim gothic forged-iron clasps at N / S / E / W -->
+    <path d="M66 3.5 L69.8 11.5 L66 16.2 L62.2 11.5 Z" fill="url(#ironOuter-${id})" stroke="#0b0b10" stroke-width="1"/>
+    <path d="M66 5.5 L66 14" stroke="#7d6a50" stroke-width="0.8" opacity="0.7"/>
+
+    <path d="M66 128.5 L69.8 120.5 L66 115.8 L62.2 120.5 Z" fill="url(#ironOuter-${id})" stroke="#0b0b10" stroke-width="1"/>
+    <path d="M66 126.5 L66 118" stroke="#6b5943" stroke-width="0.8" opacity="0.65"/>
+
+    <path d="M3.5 66 L11.5 62.2 L16.2 66 L11.5 69.8 Z" fill="url(#ironOuter-${id})" stroke="#0b0b10" stroke-width="1"/>
+    <path d="M5.5 66 L14 66" stroke="#7d6a50" stroke-width="0.8" opacity="0.65"/>
+
+    <path d="M128.5 66 L120.5 62.2 L115.8 66 L120.5 69.8 Z" fill="url(#ironOuter-${id})" stroke="#0b0b10" stroke-width="1"/>
+    <path d="M126.5 66 L118 66" stroke="#6b5943" stroke-width="0.8" opacity="0.65"/>
+
+    <!-- Subtle diagonal forged-iron rivets with faint bronze heads -->
+    <circle cx="25.2" cy="25.2" r="2.3" fill="#2c2f38" stroke="#0b0b10" stroke-width="1"/>
+    <circle cx="24.7" cy="24.7" r="0.8" fill="#826f55" opacity="0.8"/>
+
+    <circle cx="106.8" cy="25.2" r="2.3" fill="#2c2f38" stroke="#0b0b10" stroke-width="1"/>
+    <circle cx="106.3" cy="24.7" r="0.8" fill="#826f55" opacity="0.75"/>
+
+    <circle cx="25.2" cy="106.8" r="2.3" fill="#242730" stroke="#0b0b10" stroke-width="1"/>
+    <circle cx="24.7" cy="106.3" r="0.8" fill="#6e5c45" opacity="0.7"/>
+
+    <circle cx="106.8" cy="106.8" r="2.3" fill="#242730" stroke="#0b0b10" stroke-width="1"/>
+    <circle cx="106.3" cy="106.3" r="0.8" fill="#6e5c45" opacity="0.65"/>
   </svg>
 `;
+}
