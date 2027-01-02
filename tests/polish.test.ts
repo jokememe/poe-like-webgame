@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SoundEngine } from '../src/audio/sfx';
+import * as worldModule from '../src/game/world';
 import {
   MAX_GROUND_DECALS,
   SKILL_BUFFER_WINDOW,
@@ -44,6 +45,52 @@ describe('Combat Game Feel, Decals & Audio Polish', () => {
     updateGameState(state, 0.04, idleInput());
     expect(enemy.x).toBeGreaterThan(beforeStepX);
     expect(enemy.knockbackVx).toBeLessThan(240 * 1.2);
+  });
+
+  it('skips collision resolution for stationary unaggroed enemies while still resolving knocked-back unaggroed enemies', () => {
+    const state = createInitialGameState(1337);
+    const dungeon = state.world.dungeon!;
+    const bossRoom = dungeon.rooms[dungeon.bossRoomId];
+
+    // Keep only far-away unaggroed enemies at full HP with zero velocity/knockback
+    state.enemies = state.enemies.filter(
+      (e) => Math.hypot(e.x - state.player.x, e.y - state.player.y) > 700
+    );
+    expect(state.enemies.length).toBeGreaterThan(0);
+    for (const e of state.enemies) {
+      e.vx = 0;
+      e.vy = 0;
+      e.knockbackVx = 0;
+      e.knockbackVy = 0;
+      e.life = e.maxLife;
+      if (e.isBoss) e.bossAwakened = false;
+    }
+
+    const spy = vi.spyOn(worldModule, 'resolveWorldCollision');
+    try {
+      updateGameState(state, 1 / 60, idleInput(state.player.x, state.player.y));
+      // Only player movement calls resolveWorldCollision; none of the stationary unaggroed enemies do
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      // Now give one unaggroed enemy knockback toward the boss room's left wall
+      spy.mockClear();
+      const kbEnemy = state.enemies[0];
+      const leftWallX = bossRoom.tx * state.world.tileSize;
+      kbEnemy.x = leftWallX + kbEnemy.radius + 8;
+      kbEnemy.y = bossRoom.cy;
+      kbEnemy.knockbackVx = -600;
+      kbEnemy.knockbackVy = 0;
+
+      updateGameState(state, 0.04, idleInput(state.player.x, state.player.y));
+
+      // Player + the single knocked-back unaggroed enemy should resolve collision
+      expect(spy).toHaveBeenCalledTimes(2);
+      // Knockback should decay and wall collision should clamp enemy out of the solid wall tile
+      expect(Math.abs(kbEnemy.knockbackVx)).toBeLessThan(600);
+      expect(kbEnemy.x).toBeGreaterThanOrEqual(leftWallX + kbEnemy.radius - 0.01);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('triggers bounded hitstop on crits and pauses simulation briefly before resuming', () => {

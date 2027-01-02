@@ -1352,6 +1352,14 @@ function updateEnemies(state: GameState, dt: number): void {
     }
 
     if (!isAggroed) {
+      if (
+        enemy.vx === 0 &&
+        enemy.vy === 0 &&
+        enemy.knockbackVx === 0 &&
+        enemy.knockbackVy === 0
+      ) {
+        continue;
+      }
       // Still decay knockback if any
       applyEnemyKnockbackAndCollision(state, enemy, dt);
       continue;
