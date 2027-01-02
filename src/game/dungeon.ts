@@ -249,6 +249,7 @@ export function generateDungeon(
 
   // Build merged solid wall obstacles from the 0-cells of the tile grid
   const obstacles: Obstacle[] = buildMergedWallObstacles(grid, cols, rows);
+  const nonWallObstacles: Obstacle[] = [];
 
   // Add decorative pillars / altars inside larger rooms
   const braziers: Brazier[] = [];
@@ -280,21 +281,25 @@ export function generateDungeon(
     if (room.kind === 'boss') {
       const pOff = TILE_SIZE * 2.1;
       const pSize = 52;
-      obstacles.push(
+      const pillars: Obstacle[] = [
         { id: duid('pillar'), x: room.cx - pOff - pSize / 2, y: room.cy - pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' },
         { id: duid('pillar'), x: room.cx + pOff - pSize / 2, y: room.cy - pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' },
         { id: duid('pillar'), x: room.cx - pOff - pSize / 2, y: room.cy + pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' },
-        { id: duid('pillar'), x: room.cx + pOff - pSize / 2, y: room.cy + pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' }
-      );
+        { id: duid('pillar'), x: room.cx + pOff - pSize / 2, y: room.cy + pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' },
+      ];
+      obstacles.push(...pillars);
+      nonWallObstacles.push(...pillars);
     } else if (room.kind === 'hall' && room.tw >= 8 && rng() < 0.65) {
-      obstacles.push({
+      const altar: Obstacle = {
         id: duid('altar'),
         x: room.cx - 46,
         y: room.cy - 26,
         w: 92,
         h: 52,
         kind: 'altar',
-      });
+      };
+      obstacles.push(altar);
+      nonWallObstacles.push(altar);
     }
 
     // Shrines
@@ -383,6 +388,7 @@ export function generateDungeon(
     tileSize: TILE_SIZE,
     wallThickness: TILE_SIZE,
     obstacles,
+    nonWallObstacles,
     braziers,
     dungeon,
   };

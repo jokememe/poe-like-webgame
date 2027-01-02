@@ -63,6 +63,44 @@ export function circleIntersectsRect(
   return dx * dx + dy * dy < radius * radius;
 }
 
+let outX = 0;
+let outY = 0;
+
+function pushCircleOutOfRect(
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  radius: number,
+  radiusSq: number
+): void {
+  const nearestX = clamp(outX, rx, rx + rw);
+  const nearestY = clamp(outY, ry, ry + rh);
+  const dx = outX - nearestX;
+  const dy = outY - nearestY;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq < radiusSq) {
+    if (distSq > 0.0001) {
+      const dist = Math.sqrt(distSq);
+      const overlap = radius - dist;
+      outX += (dx / dist) * overlap;
+      outY += (dy / dist) * overlap;
+    } else {
+      // Center is inside obstacle: push out along nearest edge
+      const leftPen = outX - rx;
+      const rightPen = rx + rw - outX;
+      const topPen = outY - ry;
+      const bottomPen = ry + rh - outY;
+      const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+      if (minPen === leftPen) outX = rx - radius;
+      else if (minPen === rightPen) outX = rx + rw + radius;
+      else if (minPen === topPen) outY = ry - radius;
+      else outY = ry + rh + radius;
+    }
+  }
+}
+
 /**
  * Resolves circle collision against map perimeter walls and all solid obstacles.
  */
@@ -71,52 +109,64 @@ export function resolveWorldCollision(
   radius: number,
   world: WorldMap
 ): Vec2 {
-  let x = clamp(
+  outX = clamp(
     pos.x,
     world.wallThickness + radius,
     world.width - world.wallThickness - radius
   );
-  let y = clamp(
+  outY = clamp(
     pos.y,
     world.wallThickness + radius,
     world.height - world.wallThickness - radius
   );
 
-  for (const obs of world.obstacles) {
-    const nearestX = clamp(x, obs.x, obs.x + obs.w);
-    const nearestY = clamp(y, obs.y, obs.y + obs.h);
-    const dx = x - nearestX;
-    const dy = y - nearestY;
-    const distSq = dx * dx + dy * dy;
+  const radiusSq = radius * radius;
+  const dungeon = world.dungeon;
 
-    if (distSq < radius * radius) {
-      if (distSq > 0.0001) {
-        const dist = Math.sqrt(distSq);
-        const overlap = radius - dist;
-        x += (dx / dist) * overlap;
-        y += (dy / dist) * overlap;
-      } else {
-        // Center is inside obstacle: push out along nearest edge
-        const leftPen = x - obs.x;
-        const rightPen = obs.x + obs.w - x;
-        const topPen = y - obs.y;
-        const bottomPen = obs.y + obs.h - y;
-        const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
-        if (minPen === leftPen) x = obs.x - radius;
-        else if (minPen === rightPen) x = obs.x + obs.w + radius;
-        else if (minPen === topPen) y = obs.y - radius;
-        else y = obs.y + obs.h + radius;
+  if (dungeon) {
+    const { cols, rows, grid } = dungeon;
+    const tileSize = world.tileSize;
+    const minTx = Math.max(0, Math.floor((outX - radius) / tileSize));
+    const maxTx = Math.min(cols - 1, Math.floor((outX + radius) / tileSize));
+    const minTy = Math.max(0, Math.floor((outY - radius) / tileSize));
+    const maxTy = Math.min(rows - 1, Math.floor((outY + radius) / tileSize));
+
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      const rowOffset = ty * cols;
+      const rectY = ty * tileSize;
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        if (grid[rowOffset + tx] !== 0) continue;
+        pushCircleOutOfRect(tx * tileSize, rectY, tileSize, tileSize, radius, radiusSq);
       }
+    }
+
+    const nonWalls = world.nonWallObstacles;
+    if (nonWalls) {
+      for (let i = 0; i < nonWalls.length; i++) {
+        const obs = nonWalls[i];
+        pushCircleOutOfRect(obs.x, obs.y, obs.w, obs.h, radius, radiusSq);
+      }
+    } else {
+      for (let i = 0; i < world.obstacles.length; i++) {
+        const obs = world.obstacles[i];
+        if (obs.kind === 'wall') continue;
+        pushCircleOutOfRect(obs.x, obs.y, obs.w, obs.h, radius, radiusSq);
+      }
+    }
+  } else {
+    for (let i = 0; i < world.obstacles.length; i++) {
+      const obs = world.obstacles[i];
+      pushCircleOutOfRect(obs.x, obs.y, obs.w, obs.h, radius, radiusSq);
     }
   }
 
-  x = clamp(
-    x,
+  const x = clamp(
+    outX,
     world.wallThickness + radius,
     world.width - world.wallThickness - radius
   );
-  y = clamp(
-    y,
+  const y = clamp(
+    outY,
     world.wallThickness + radius,
     world.height - world.wallThickness - radius
   );
@@ -133,5 +183,46 @@ export function pointHitsObstacle(x: number, y: number, radius: number, world: W
   ) {
     return true;
   }
+
+  const dungeon = world.dungeon;
+  if (dungeon) {
+    const { cols, rows, grid } = dungeon;
+    const tileSize = world.tileSize;
+    const radiusSq = radius * radius;
+    const minTx = Math.max(0, Math.floor((x - radius) / tileSize));
+    const maxTx = Math.min(cols - 1, Math.floor((x + radius) / tileSize));
+    const minTy = Math.max(0, Math.floor((y - radius) / tileSize));
+    const maxTy = Math.min(rows - 1, Math.floor((y + radius) / tileSize));
+
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      const rowOffset = ty * cols;
+      const rectY = ty * tileSize;
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        if (grid[rowOffset + tx] !== 0) continue;
+        const rectX = tx * tileSize;
+        const nearestX = clamp(x, rectX, rectX + tileSize);
+        const nearestY = clamp(y, rectY, rectY + tileSize);
+        const dx = x - nearestX;
+        const dy = y - nearestY;
+        if (dx * dx + dy * dy < radiusSq) {
+          return true;
+        }
+      }
+    }
+
+    const nonWalls = world.nonWallObstacles;
+    if (nonWalls) {
+      for (let i = 0; i < nonWalls.length; i++) {
+        if (circleIntersectsRect(x, y, radius, nonWalls[i])) return true;
+      }
+    } else {
+      for (let i = 0; i < world.obstacles.length; i++) {
+        const obs = world.obstacles[i];
+        if (obs.kind !== 'wall' && circleIntersectsRect(x, y, radius, obs)) return true;
+      }
+    }
+    return false;
+  }
+
   return world.obstacles.some((obs) => circleIntersectsRect(x, y, radius, obs));
 }

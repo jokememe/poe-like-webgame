@@ -81,6 +81,31 @@ describe('Procedural Multi-Room Dungeon & Fog of War', () => {
     expect(resolved.x !== wall.x + wall.w / 2 || resolved.y !== wall.y + wall.h / 2).toBe(true);
   });
 
+  it('populates nonWallObstacles with only non-wall props and matches world.obstacles for collision queries', () => {
+    const gen = generateDungeon(1, 4242);
+    const { world } = gen;
+    const expectedNonWalls = world.obstacles.filter((o) => o.kind !== 'wall');
+
+    expect(world.nonWallObstacles).toBeDefined();
+    expect(world.nonWallObstacles!.length).toBe(expectedNonWalls.length);
+    expect(world.nonWallObstacles!.every((o) => o.kind !== 'wall')).toBe(true);
+    expect(world.obstacles.some((o) => o.kind === 'wall')).toBe(true);
+
+    const linearWorld = { ...world, dungeon: undefined, nonWallObstacles: undefined };
+    const dungeon = world.dungeon!;
+
+    // Sample tile centers and edges across the dungeon and verify pointHitsObstacle matches
+    for (let ty = 1; ty < dungeon.rows - 1; ty += 2) {
+      for (let tx = 1; tx < dungeon.cols - 1; tx += 2) {
+        const cx = (tx + 0.5) * world.tileSize;
+        const cy = (ty + 0.5) * world.tileSize;
+        expect(pointHitsObstacle(cx, cy, 14, world)).toBe(
+          pointHitsObstacle(cx, cy, 14, linearWorld)
+        );
+      }
+    }
+  });
+
   it('tracks tile-level Fog of War transitions (unexplored -> visible -> explored)', () => {
     const gen = generateDungeon(1, 9001);
     const { world, spawnPoint, bossSpawnPoint } = gen;

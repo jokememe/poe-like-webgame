@@ -440,6 +440,7 @@ export interface WorldMap {
   tileSize: number;
   wallThickness: number;
   obstacles: Obstacle[];
+  nonWallObstacles?: Obstacle[];
   braziers: Brazier[];
   dungeon?: DungeonMetadata;
 }
