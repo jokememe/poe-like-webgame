@@ -40,6 +40,11 @@ const SHRINE_CATALOG: Array<{ kind: ShrineKind; name: string }> = [
 ];
 
 let nextDungeonEntityId = 1;
+export function advanceDungeonEntityId(minNext: number): void {
+  if (Number.isFinite(minNext) && minNext > nextDungeonEntityId) {
+    nextDungeonEntityId = Math.floor(minNext);
+  }
+}
 function duid(prefix: string): string {
   return `${prefix}_${nextDungeonEntityId++}`;
 }

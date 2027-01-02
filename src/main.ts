@@ -23,6 +23,7 @@ import {
   type InputState,
 } from './game/engine';
 import { SUPPORT_GEMS } from './game/gems';
+import { clearSavedRun, loadSavedRun, saveRunState } from './game/save';
 import type { GameState, SkillId } from './game/types';
 import {
   ThreeRenderer,
@@ -45,11 +46,18 @@ const gemRoot = document.getElementById('gem-panel-root') as HTMLElement;
 const ptRoot = document.getElementById('passive-tree-root') as HTMLElement;
 const tooltipRoot = document.getElementById('tooltip-root') as HTMLElement;
 
-let state: GameState = createInitialGameState();
+const loadedRun = loadSavedRun();
+let state: GameState = loadedRun ? loadedRun.state : createInitialGameState();
 const renderer = new ThreeRenderer(canvas, overlayCanvas);
 const minimap = new MinimapView(minimapRoot);
 const tooltip = new TooltipController(tooltipRoot);
 const sound = new SoundEngine();
+
+const AUTOSAVE_INTERVAL_SECONDS = 10;
+let autosaveTimer = 0;
+let lastSavedFloor = state.floor;
+let lastSavedLevel = state.player.level;
+let lastSavedBossSlain = state.bossSlain;
 
 // Expose read/test hook for verification tooling
 (window as unknown as { __ASHEN_STATE__?: () => GameState }).__ASHEN_STATE__ = () => state;
@@ -67,7 +75,38 @@ let mouseLeftHeld = false;
 let mouseRightHeld = false;
 
 function syncPauseState(): void {
-  state.paused = passiveTreePanel.isOpen() || hud.isHelpOpen();
+  state.paused =
+    passiveTreePanel.isOpen() ||
+    hud.isHelpOpen() ||
+    hud.isRestartConfirmOpen() ||
+    hud.isResumeOpen();
+}
+
+function resetSaveTrackers(): void {
+  autosaveTimer = 0;
+  lastSavedFloor = state.floor;
+  lastSavedLevel = state.player.level;
+  lastSavedBossSlain = state.bossSlain;
+}
+
+function persistActiveRun(): void {
+  if (state.player.dead || hud.isResumeOpen()) return;
+  saveRunState(state);
+  resetSaveTrackers();
+}
+
+function startFreshRun(): void {
+  clearSavedRun();
+  state = createInitialGameState();
+  inventoryPanel.setOpen(false);
+  gemPanel.setOpen(false);
+  passiveTreePanel.setOpen(false);
+  hud.setHelpOpen(false);
+  hud.setRestartConfirmOpen(false);
+  hud.hideResumePrompt();
+  minimap.setOverlayMode(false);
+  resetSaveTrackers();
+  syncPauseState();
 }
 
 const hud = new HudView(
@@ -130,14 +169,38 @@ const hud = new HudView(
         sound.play({ kind: 'uiClick' });
       }
     },
-    onRestart: () => {
-      state = createInitialGameState();
+    onRequestRestart: () => {
+      if (state.player.dead || hud.isResumeOpen()) return;
       inventoryPanel.setOpen(false);
       gemPanel.setOpen(false);
       passiveTreePanel.setOpen(false);
       hud.setHelpOpen(false);
-      minimap.setOverlayMode(false);
+      hud.setRestartConfirmOpen(true);
+      sound.play({ kind: 'uiClick' });
       syncPauseState();
+    },
+    onConfirmRestart: () => {
+      sound.play({ kind: 'uiClick' });
+      startFreshRun();
+    },
+    onCancelRestart: () => {
+      hud.setRestartConfirmOpen(false);
+      sound.play({ kind: 'uiClick' });
+      syncPauseState();
+    },
+    onContinueSavedRun: () => {
+      hud.hideResumePrompt();
+      sound.play({ kind: 'uiClick' });
+      resetSaveTrackers();
+      syncPauseState();
+    },
+    onStartNewRunFromPrompt: () => {
+      sound.play({ kind: 'uiClick' });
+      startFreshRun();
+    },
+    onRestart: () => {
+      sound.play({ kind: 'uiClick' });
+      startFreshRun();
     },
   },
   tooltip
@@ -149,18 +212,21 @@ const inventoryPanel = new InventoryPanel(
     onEquipItem: (itemId) => {
       if (equipItemFromInventory(state, itemId)) {
         sound.play({ kind: 'uiClick' });
+        persistActiveRun();
       }
       inventoryPanel.render(state);
     },
     onUnequipSlot: (slot) => {
       if (unequipSlot(state, slot)) {
         sound.play({ kind: 'uiClick' });
+        persistActiveRun();
       }
       inventoryPanel.render(state);
     },
     onDropItem: (itemId) => {
       if (dropInventoryItem(state, itemId)) {
         sound.play({ kind: 'uiClick' });
+        persistActiveRun();
       }
       inventoryPanel.render(state);
     },
@@ -176,11 +242,15 @@ const gemPanel = new GemPanel(
   gemRoot,
   {
     onSocketGem: (skillId, socketIndex, gemId) => {
-      socketGemInSkill(state, skillId, socketIndex, gemId);
+      if (socketGemInSkill(state, skillId, socketIndex, gemId).ok) {
+        persistActiveRun();
+      }
       gemPanel.forceRender(state);
     },
     onUnsocketGem: (skillId, socketIndex) => {
-      unsocketGemFromSkill(state, skillId, socketIndex);
+      if (unsocketGemFromSkill(state, skillId, socketIndex)) {
+        persistActiveRun();
+      }
       gemPanel.forceRender(state);
     },
     onClose: () => {
@@ -197,12 +267,14 @@ const passiveTreePanel = new PassiveTreePanel(
     onAllocate: (nodeId) => {
       if (allocatePassive(state, nodeId)) {
         sound.play({ kind: 'uiClick' });
+        persistActiveRun();
       }
       passiveTreePanel.update(state);
     },
     onRefund: (nodeId) => {
       if (refundPassive(state, nodeId)) {
         sound.play({ kind: 'uiClick' });
+        persistActiveRun();
       }
       passiveTreePanel.update(state);
     },
@@ -228,6 +300,35 @@ window.addEventListener('keydown', (e) => {
   pressedKeys.add(code);
 
   if (e.repeat) return;
+
+  if (code === 'KeyM') {
+    const muted = sound.toggleMute();
+    hud.setMuted(muted);
+    if (!muted) {
+      sound.unlock();
+      sound.play({ kind: 'uiClick' });
+    }
+    return;
+  }
+
+  if (hud.isResumeOpen()) {
+    return;
+  }
+
+  if (code === 'Escape') {
+    if (hud.isRestartConfirmOpen()) hud.setRestartConfirmOpen(false);
+    else if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
+    else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
+    else if (gemPanel.isOpen()) gemPanel.setOpen(false);
+    else if (hud.isHelpOpen()) hud.setHelpOpen(false);
+    else if (minimap.isOverlayMode()) minimap.setOverlayMode(false);
+    syncPauseState();
+    return;
+  }
+
+  if (hud.isRestartConfirmOpen()) {
+    return;
+  }
 
   if (code === 'Tab') {
     minimap.toggleOverlay();
@@ -277,33 +378,18 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (code === 'KeyM') {
-    const muted = sound.toggleMute();
-    hud.setMuted(muted);
-    if (!muted) {
-      sound.unlock();
-      sound.play({ kind: 'uiClick' });
-    }
-    return;
-  }
-
-  if (code === 'Escape') {
-    if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
-    else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
-    else if (gemPanel.isOpen()) gemPanel.setOpen(false);
-    else if (hud.isHelpOpen()) hud.setHelpOpen(false);
-    else if (minimap.isOverlayMode()) minimap.setOverlayMode(false);
-    syncPauseState();
-    return;
-  }
-
   if (state.paused || state.player.dead) return;
 
   const cursorWorld = renderer.screenToWorld(mouseScreenX, mouseScreenY, state);
   if (code === 'KeyQ' || code === 'Digit1') castSkill(state, 'cleave', cursorWorld);
   else if (code === 'Digit2') castSkill(state, 'fireball', cursorWorld);
   else if (code === 'KeyE' || code === 'Digit3') {
-    if (!interactNearbyWorldObject(state)) {
+    const prevFloor = state.floor;
+    if (interactNearbyWorldObject(state)) {
+      if (state.floor !== prevFloor) {
+        persistActiveRun();
+      }
+    } else {
       castSkill(state, 'frostNova', cursorWorld);
     }
   } else if (code === 'Space' || code === 'KeyR' || code === 'Digit4') {
@@ -364,7 +450,9 @@ canvas.addEventListener('mousedown', (e) => {
       if (Math.hypot(state.portal.x - cursorWorld.x, state.portal.y - cursorWorld.y) <= 52) {
         const dist = Math.hypot(state.portal.x - state.player.x, state.portal.y - state.player.y);
         if (dist <= 95) {
-          descendToNextFloor(state);
+          if (descendToNextFloor(state)) {
+            persistActiveRun();
+          }
         } else {
           state.player.moveTarget = { x: state.portal.x, y: state.portal.y };
         }
@@ -495,7 +583,23 @@ function buildInputState(): InputState {
   };
 }
 
+// === AUTOSAVE ON PAGEHIDE / VISIBILITY CHANGE ===
+window.addEventListener('pagehide', () => {
+  persistActiveRun();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    persistActiveRun();
+  }
+});
+
 // === MAIN LOOP ===
+if (loadedRun) {
+  hud.showResumePrompt(loadedRun.summary);
+  syncPauseState();
+}
+
 let lastFrameTime = performance.now();
 
 function frame(now: number): void {
@@ -503,6 +607,18 @@ function frame(now: number): void {
   lastFrameTime = now;
 
   updateGameState(state, dt, buildInputState());
+
+  if (!state.paused && !state.player.dead && !hud.isResumeOpen()) {
+    const milestoneReached =
+      state.floor !== lastSavedFloor ||
+      state.player.level !== lastSavedLevel ||
+      (state.bossSlain && !lastSavedBossSlain);
+    autosaveTimer += Math.min(0.05, Math.max(0, dt));
+    if (milestoneReached || autosaveTimer >= AUTOSAVE_INTERVAL_SECONDS) {
+      persistActiveRun();
+    }
+  }
+
   sound.playAll(drainSoundEvents(state));
   renderer.render(state);
   minimap.render(state);

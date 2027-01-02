@@ -96,6 +96,12 @@ export const ALL_SUPPORT_GEM_KINDS: SupportGemKind[] = [
 
 let nextGemUid = 1;
 
+export function advanceGemUid(minNext: number): void {
+  if (Number.isFinite(minNext) && minNext > nextGemUid) {
+    nextGemUid = Math.floor(minNext);
+  }
+}
+
 export function createSupportGem(kind: SupportGemKind): SupportGemItem {
   return {
     id: `gem_${kind}_${nextGemUid++}`,

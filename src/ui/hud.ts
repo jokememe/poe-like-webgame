@@ -1,7 +1,8 @@
 import { SKILL_ORDER, SKILLS } from '../game/combat';
 import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
-import type { GameState, SkillId } from '../game/types';
+import { formatRunDuration, type RunSaveSummary } from '../game/save';
+import type { EquipmentSlot, GameState, Item, SkillId } from '../game/types';
 import {
   FLASK_SVG_ICONS,
   HUD_SVG_ICONS,
@@ -19,6 +20,11 @@ export interface HudCallbacks {
   onToggleMinimap: () => void;
   onToggleHelp: () => void;
   onToggleMute: () => void;
+  onRequestRestart: () => void;
+  onConfirmRestart: () => void;
+  onCancelRestart: () => void;
+  onContinueSavedRun: () => void;
+  onStartNewRunFromPrompt: () => void;
   onRestart: () => void;
 }
 
@@ -80,6 +86,27 @@ export class HudView {
   >;
   private deathOverlayEl!: HTMLElement;
   private deathSummaryEl!: HTMLElement;
+  private deathFloorEl!: HTMLElement;
+  private deathLevelEl!: HTMLElement;
+  private deathKillsEl!: HTMLElement;
+  private deathDurationEl!: HTMLElement;
+  private deathMaxLifeEl!: HTMLElement;
+  private deathArmorEl!: HTMLElement;
+  private deathAttackDmgEl!: HTMLElement;
+  private deathSpellDmgEl!: HTMLElement;
+  private deathCritChanceEl!: HTMLElement;
+  private deathGearEl!: HTMLElement;
+  private deathSkillsEl!: HTMLElement;
+  private deathPassivesEl!: HTMLElement;
+  private deathRenderedForRun = false;
+  private restartConfirmModalEl!: HTMLElement;
+  private restartConfirmOpen = false;
+  private resumeModalEl!: HTMLElement;
+  private resumeFloorEl!: HTMLElement;
+  private resumeLevelEl!: HTMLElement;
+  private resumeKillsEl!: HTMLElement;
+  private resumeDurationEl!: HTMLElement;
+  private resumeOpen = false;
   private helpModalEl!: HTMLElement;
   private helpOpen = false;
   private latestState: GameState | null = null;
@@ -162,6 +189,10 @@ export class HudView {
           <span id="mute-label">Audio</span>
           <kbd>M</kbd>
         </button>
+        <button id="btn-hud-restart" class="hud-nav-btn hud-nav-btn-restart" type="button" title="Restart Run">
+          ${HUD_SVG_ICONS.restart}
+          <span>Restart</span>
+        </button>
       </div>
 
       <div class="hud-bottom">
@@ -228,10 +259,132 @@ export class HudView {
       </div>
 
       <div id="death-overlay" class="modal-backdrop hidden">
-        <div class="death-modal">
-          <h2>YOU HAVE PERISHED</h2>
-          <p id="death-summary">Slain in the Ashen Crypt.</p>
-          <button id="btn-restart" class="primary-btn" type="button">Resurrect &amp; Restart</button>
+        <div class="death-modal" role="dialog" aria-modal="true" aria-labelledby="death-modal-title">
+          <div class="death-modal-inner">
+            <div class="death-modal-header">
+              <h2 id="death-modal-title">YOU HAVE PERISHED</h2>
+              <p id="death-summary" class="death-cause">Slain in the Ashen Crypt.</p>
+            </div>
+            <div class="death-columns">
+              <div class="death-col death-col-left">
+                <div class="death-section-title">
+                  ${HUD_SVG_ICONS.skull}
+                  <h3>Run Vitals</h3>
+                </div>
+                <div class="death-vitals-list">
+                  <div class="death-stat-row">
+                    <span class="death-stat-label">Floor Reached</span>
+                    <strong id="death-floor" class="death-stat-val">Floor 1</strong>
+                  </div>
+                  <div class="death-stat-row">
+                    <span class="death-stat-label">Character Level</span>
+                    <strong id="death-level" class="death-stat-val">Level 1</strong>
+                  </div>
+                  <div class="death-stat-row">
+                    <span class="death-stat-label">Monsters Slain</span>
+                    <strong id="death-kills" class="death-stat-val">0</strong>
+                  </div>
+                  <div class="death-stat-row">
+                    <span class="death-stat-label">Run Duration</span>
+                    <strong id="death-duration" class="death-stat-val death-stat-gold">00:00</strong>
+                  </div>
+                </div>
+              </div>
+              <div class="death-col death-col-right">
+                <div class="death-section-title">
+                  ${HUD_SVG_ICONS.swords}
+                  <h3>Build Summary</h3>
+                </div>
+                <div class="death-build-grid">
+                  <div class="death-stat-cell">
+                    <span class="death-stat-label">Max Life</span>
+                    <strong id="death-max-life" class="death-stat-val">120</strong>
+                  </div>
+                  <div class="death-stat-cell">
+                    <span class="death-stat-label">Armor</span>
+                    <strong id="death-armor" class="death-stat-val">0</strong>
+                  </div>
+                  <div class="death-stat-cell">
+                    <span class="death-stat-label">Attack Dmg</span>
+                    <strong id="death-attack-dmg" class="death-stat-val">18</strong>
+                  </div>
+                  <div class="death-stat-cell">
+                    <span class="death-stat-label">Spell Dmg</span>
+                    <strong id="death-spell-dmg" class="death-stat-val">18</strong>
+                  </div>
+                  <div class="death-stat-cell death-stat-cell-wide">
+                    <span class="death-stat-label">Crit Chance</span>
+                    <strong id="death-crit-chance" class="death-stat-val death-stat-gold">10%</strong>
+                  </div>
+                </div>
+                <div class="death-build-meta">
+                  <div class="death-meta-line">
+                    <span class="death-stat-label">Equipped Gear</span>
+                    <span id="death-gear" class="death-meta-val">1 slot filled</span>
+                  </div>
+                  <div class="death-meta-line">
+                    <span class="death-stat-label">Linked Skills</span>
+                    <span id="death-skills" class="death-meta-val">None</span>
+                  </div>
+                  <div class="death-meta-line">
+                    <span class="death-stat-label">Passives</span>
+                    <span id="death-passives" class="death-meta-val">1 allocated</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="death-modal-footer">
+              <button id="btn-restart" class="primary-btn death-restart-btn" type="button">Resurrect &amp; Restart</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="restart-confirm-modal" class="modal-backdrop hidden">
+        <div class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="restart-confirm-title">
+          <div class="confirm-modal-inner">
+            <h3 id="restart-confirm-title">Restart Run?</h3>
+            <p class="confirm-modal-body">
+              Current floor progress, equipped gear, support gems, and passive allocations will be cleared. You will begin a fresh run on Floor 1.
+            </p>
+            <div class="modal-actions">
+              <button id="btn-restart-cancel" class="secondary-btn" type="button">Cancel</button>
+              <button id="btn-restart-confirm" class="primary-btn" type="button">Start New Run</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="resume-modal" class="modal-backdrop hidden">
+        <div class="resume-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title">
+          <div class="resume-modal-inner">
+            <h3 id="resume-modal-title">SAVED RUN FOUND</h3>
+            <p class="resume-modal-subtitle">
+              Your previous descent into the Ashen Crypt was preserved. Continue where you left off or begin anew.
+            </p>
+            <div class="resume-stats-grid">
+              <div class="death-stat-row">
+                <span class="death-stat-label">Floor Reached</span>
+                <strong id="resume-floor" class="death-stat-val">Floor 1</strong>
+              </div>
+              <div class="death-stat-row">
+                <span class="death-stat-label">Character Level</span>
+                <strong id="resume-level" class="death-stat-val">Level 1</strong>
+              </div>
+              <div class="death-stat-row">
+                <span class="death-stat-label">Monsters Slain</span>
+                <strong id="resume-kills" class="death-stat-val">0</strong>
+              </div>
+              <div class="death-stat-row">
+                <span class="death-stat-label">Elapsed Time</span>
+                <strong id="resume-duration" class="death-stat-val death-stat-gold">00:00</strong>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button id="btn-resume-new" class="secondary-btn" type="button">Start New Run</button>
+              <button id="btn-resume-continue" class="gold-btn" type="button">Continue Run</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -297,6 +450,24 @@ export class HudView {
     this.muteLabelEl = root.querySelector('#mute-label')!;
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
+    this.deathFloorEl = root.querySelector('#death-floor')!;
+    this.deathLevelEl = root.querySelector('#death-level')!;
+    this.deathKillsEl = root.querySelector('#death-kills')!;
+    this.deathDurationEl = root.querySelector('#death-duration')!;
+    this.deathMaxLifeEl = root.querySelector('#death-max-life')!;
+    this.deathArmorEl = root.querySelector('#death-armor')!;
+    this.deathAttackDmgEl = root.querySelector('#death-attack-dmg')!;
+    this.deathSpellDmgEl = root.querySelector('#death-spell-dmg')!;
+    this.deathCritChanceEl = root.querySelector('#death-crit-chance')!;
+    this.deathGearEl = root.querySelector('#death-gear')!;
+    this.deathSkillsEl = root.querySelector('#death-skills')!;
+    this.deathPassivesEl = root.querySelector('#death-passives')!;
+    this.restartConfirmModalEl = root.querySelector('#restart-confirm-modal')!;
+    this.resumeModalEl = root.querySelector('#resume-modal')!;
+    this.resumeFloorEl = root.querySelector('#resume-floor')!;
+    this.resumeLevelEl = root.querySelector('#resume-level')!;
+    this.resumeKillsEl = root.querySelector('#resume-kills')!;
+    this.resumeDurationEl = root.querySelector('#resume-duration')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
 
     const skillBar = root.querySelector('#skill-bar')!;
@@ -350,6 +521,26 @@ export class HudView {
     );
     root.querySelector('#btn-help')!.addEventListener('click', () => this.callbacks.onToggleHelp());
     root.querySelector('#btn-mute')!.addEventListener('click', () => this.callbacks.onToggleMute());
+    root.querySelector('#btn-hud-restart')!.addEventListener('click', () =>
+      this.callbacks.onRequestRestart()
+    );
+    root.querySelector('#btn-restart-cancel')!.addEventListener('click', () =>
+      this.callbacks.onCancelRestart()
+    );
+    root.querySelector('#btn-restart-confirm')!.addEventListener('click', () =>
+      this.callbacks.onConfirmRestart()
+    );
+    this.restartConfirmModalEl.addEventListener('click', (e) => {
+      if (e.target === this.restartConfirmModalEl) {
+        this.callbacks.onCancelRestart();
+      }
+    });
+    root.querySelector('#btn-resume-continue')!.addEventListener('click', () =>
+      this.callbacks.onContinueSavedRun()
+    );
+    root.querySelector('#btn-resume-new')!.addEventListener('click', () =>
+      this.callbacks.onStartNewRunFromPrompt()
+    );
     root.querySelector('#btn-close-help')!.addEventListener('click', () =>
       this.callbacks.onToggleHelp()
     );
@@ -370,6 +561,33 @@ export class HudView {
 
   public isHelpOpen(): boolean {
     return this.helpOpen;
+  }
+
+  public setRestartConfirmOpen(open: boolean): void {
+    this.restartConfirmOpen = open;
+    this.restartConfirmModalEl.classList.toggle('hidden', !open);
+  }
+
+  public isRestartConfirmOpen(): boolean {
+    return this.restartConfirmOpen;
+  }
+
+  public showResumePrompt(summary: RunSaveSummary): void {
+    this.resumeFloorEl.textContent = `Floor ${summary.floor}`;
+    this.resumeLevelEl.textContent = `Level ${summary.level}`;
+    this.resumeKillsEl.textContent = `${summary.kills}`;
+    this.resumeDurationEl.textContent = formatRunDuration(summary.time);
+    this.resumeOpen = true;
+    this.resumeModalEl.classList.remove('hidden');
+  }
+
+  public hideResumePrompt(): void {
+    this.resumeOpen = false;
+    this.resumeModalEl.classList.add('hidden');
+  }
+
+  public isResumeOpen(): boolean {
+    return this.resumeOpen;
   }
 
   public update(state: GameState): void {
@@ -527,9 +745,88 @@ export class HudView {
     // Death screen
     if (player.dead) {
       this.deathOverlayEl.classList.remove('hidden');
-      this.deathSummaryEl.textContent = `Reached Floor ${state.floor} · Level ${player.level} · ${state.kills} Monsters Slain`;
+      if (!this.deathRenderedForRun) {
+        this.renderDeathSummary(state);
+        this.deathRenderedForRun = true;
+      }
     } else {
       this.deathOverlayEl.classList.add('hidden');
+      this.deathRenderedForRun = false;
     }
+  }
+
+  private renderDeathSummary(state: GameState): void {
+    const { player, deathInfo } = state;
+
+    if (deathInfo) {
+      this.deathSummaryEl.innerHTML = `Slain by <span class="death-killer">${this.escapeHtml(deathInfo.killerName)}</span> — <span class="death-attack">${this.escapeHtml(deathInfo.attackName)} (${deathInfo.damage} damage)</span>`;
+    } else {
+      this.deathSummaryEl.textContent = `Slain on Floor ${state.floor} in the Ashen Crypt.`;
+    }
+
+    this.deathFloorEl.textContent = `Floor ${state.floor}`;
+    this.deathLevelEl.textContent = `Level ${player.level}`;
+    this.deathKillsEl.textContent = `${state.kills}`;
+    this.deathDurationEl.textContent = formatRunDuration(deathInfo?.time ?? state.time);
+
+    this.deathMaxLifeEl.textContent = `${Math.round(player.stats.maxLife)}`;
+    this.deathArmorEl.textContent = `${Math.round(player.stats.armor)}`;
+    this.deathAttackDmgEl.textContent = `${Math.round(player.stats.attackDamage)}`;
+    this.deathSpellDmgEl.textContent = `${Math.round(player.stats.spellDamage)}`;
+    this.deathCritChanceEl.textContent = `${Math.round(player.stats.critChance * 100)}%`;
+
+    // Equipped Gear summary
+    const slots: EquipmentSlot[] = ['weapon', 'armor', 'ring', 'amulet'];
+    const equippedItems: Item[] = [];
+    for (const slot of slots) {
+      const item = player.equipment[slot];
+      if (item) equippedItems.push(item);
+    }
+    const rarityRank: Record<Item['rarity'], number> = {
+      unique: 4,
+      rare: 3,
+      magic: 2,
+      normal: 1,
+    };
+    equippedItems.sort((a, b) => rarityRank[b.rarity] - rarityRank[a.rarity]);
+    const topItem = equippedItems[0];
+    if (topItem) {
+      const slotLabel = equippedItems.length === 1 ? '1 slot filled' : `${equippedItems.length} slots filled`;
+      const rarityClass =
+        topItem.rarity === 'unique'
+          ? 'death-rarity-unique'
+          : topItem.rarity === 'rare'
+            ? 'death-rarity-rare'
+            : topItem.rarity === 'magic'
+              ? 'death-rarity-magic'
+              : 'death-rarity-normal';
+      this.deathGearEl.innerHTML = `${slotLabel}, <span class="${rarityClass}">${this.escapeHtml(topItem.name)}</span>`;
+    } else {
+      this.deathGearEl.textContent = 'No gear equipped';
+    }
+
+    // Linked Skills summary
+    const linkedSummaries: string[] = [];
+    for (const skillId of SKILL_ORDER) {
+      const eff = getEffectiveSkill(state, skillId);
+      if (eff.linkedGemKinds.length > 0) {
+        const gemTags = eff.linkedGemKinds.map((k) => SUPPORT_GEMS[k].shortName).join(' + ');
+        linkedSummaries.push(`${SKILLS[skillId].name} + ${gemTags}`);
+      }
+    }
+    this.deathSkillsEl.textContent =
+      linkedSummaries.length > 0 ? linkedSummaries.join(' · ') : 'No linked support gems';
+
+    // Passives summary
+    this.deathPassivesEl.textContent = `${player.allocatedPassives.length} allocated`;
+  }
+
+  private escapeHtml(text: string): string {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 }
