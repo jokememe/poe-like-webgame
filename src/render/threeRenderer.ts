@@ -62,6 +62,260 @@ const RARITY_STYLES: Record<
   },
 };
 
+const MAX_TRANSIENT_DECALS = 64;
+const MAX_TRANSIENT_PARTICLES = 90;
+
+interface MutableMeshSlot {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+}
+
+class MutableMeshPool {
+  private slots: MutableMeshSlot[] = [];
+  private cursor = 0;
+  private prevUsed = 0;
+
+  constructor(
+    private readonly parent: THREE.Group,
+    private readonly geo: THREE.BufferGeometry,
+    private readonly transparent: boolean,
+    private readonly depthWrite: boolean,
+    private readonly side: THREE.Side = THREE.FrontSide
+  ) {}
+
+  public reset(): void {
+    this.cursor = 0;
+  }
+
+  public acquire(color: number, opacity: number): THREE.Mesh {
+    let slot = this.slots[this.cursor];
+    if (!slot) {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: this.transparent,
+        opacity,
+        depthWrite: this.depthWrite,
+        side: this.side,
+      });
+      const mesh = new THREE.Mesh(this.geo, mat);
+      this.parent.add(mesh);
+      slot = { mesh, mat };
+      this.slots.push(slot);
+    } else {
+      slot.mat.color.setHex(color);
+      slot.mat.opacity = opacity;
+      slot.mesh.visible = true;
+    }
+    this.cursor++;
+    return slot.mesh;
+  }
+
+  public hideUnused(): void {
+    for (let i = this.cursor; i < this.prevUsed; i++) {
+      this.slots[i].mesh.visible = false;
+    }
+    this.prevUsed = this.cursor;
+  }
+
+  public dispose(): void {
+    for (const slot of this.slots) {
+      slot.mat.dispose();
+      this.parent.remove(slot.mesh);
+    }
+    this.slots.length = 0;
+    this.cursor = 0;
+    this.prevUsed = 0;
+  }
+}
+
+class SharedMaterialMeshPool {
+  private meshes: THREE.Mesh[] = [];
+  private cursor = 0;
+  private prevUsed = 0;
+
+  constructor(
+    private readonly parent: THREE.Group,
+    private readonly geo: THREE.BufferGeometry
+  ) {}
+
+  public reset(): void {
+    this.cursor = 0;
+  }
+
+  public acquire(material: THREE.MeshBasicMaterial): THREE.Mesh {
+    let mesh = this.meshes[this.cursor];
+    if (!mesh) {
+      mesh = new THREE.Mesh(this.geo, material);
+      this.parent.add(mesh);
+      this.meshes.push(mesh);
+    } else {
+      if (mesh.material !== material) {
+        mesh.material = material;
+      }
+      mesh.visible = true;
+    }
+    this.cursor++;
+    return mesh;
+  }
+
+  public hideUnused(): void {
+    for (let i = this.cursor; i < this.prevUsed; i++) {
+      this.meshes[i].visible = false;
+    }
+    this.prevUsed = this.cursor;
+  }
+
+  public dispose(): void {
+    for (const mesh of this.meshes) {
+      this.parent.remove(mesh);
+    }
+    this.meshes.length = 0;
+    this.cursor = 0;
+    this.prevUsed = 0;
+  }
+}
+
+interface BossRuneSlot {
+  group: THREE.Group;
+  bar1: THREE.Mesh;
+  bar2: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+}
+
+class BossRunePool {
+  private slots: BossRuneSlot[] = [];
+  private cursor = 0;
+  private prevUsed = 0;
+
+  constructor(
+    private readonly parent: THREE.Group,
+    private readonly boxGeo: THREE.BufferGeometry
+  ) {}
+
+  public reset(): void {
+    this.cursor = 0;
+  }
+
+  public acquire(color: number, opacity: number): BossRuneSlot {
+    let slot = this.slots[this.cursor];
+    if (!slot) {
+      const group = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      });
+      const bar1 = new THREE.Mesh(this.boxGeo, mat);
+      const bar2 = new THREE.Mesh(this.boxGeo, mat);
+      group.add(bar1, bar2);
+      this.parent.add(group);
+      slot = { group, bar1, bar2, mat };
+      this.slots.push(slot);
+    } else {
+      slot.mat.color.setHex(color);
+      slot.mat.opacity = opacity;
+      slot.group.visible = true;
+    }
+    this.cursor++;
+    return slot;
+  }
+
+  public hideUnused(): void {
+    for (let i = this.cursor; i < this.prevUsed; i++) {
+      this.slots[i].group.visible = false;
+    }
+    this.prevUsed = this.cursor;
+  }
+
+  public dispose(): void {
+    for (const slot of this.slots) {
+      slot.mat.dispose();
+      this.parent.remove(slot.group);
+    }
+    this.slots.length = 0;
+    this.cursor = 0;
+    this.prevUsed = 0;
+  }
+}
+
+interface BossSunderSlot {
+  group: THREE.Group;
+  lane: THREE.Mesh;
+  railL: THREE.Mesh;
+  railR: THREE.Mesh;
+  charge: THREE.Mesh;
+  railMat: THREE.MeshBasicMaterial;
+  chargeMat: THREE.MeshBasicMaterial;
+}
+
+class BossSunderPool {
+  private slots: BossSunderSlot[] = [];
+  private cursor = 0;
+  private prevUsed = 0;
+
+  constructor(
+    private readonly parent: THREE.Group,
+    private readonly boxGeo: THREE.BufferGeometry,
+    private readonly getLaneMat: () => THREE.MeshBasicMaterial
+  ) {}
+
+  public reset(): void {
+    this.cursor = 0;
+  }
+
+  public acquire(railColor: number, chargeColor: number): BossSunderSlot {
+    let slot = this.slots[this.cursor];
+    if (!slot) {
+      const group = new THREE.Group();
+      const lane = new THREE.Mesh(this.boxGeo, this.getLaneMat());
+      const railMat = new THREE.MeshBasicMaterial({
+        color: railColor,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      });
+      const railL = new THREE.Mesh(this.boxGeo, railMat);
+      const railR = new THREE.Mesh(this.boxGeo, railMat);
+      const chargeMat = new THREE.MeshBasicMaterial({
+        color: chargeColor,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      });
+      const charge = new THREE.Mesh(this.boxGeo, chargeMat);
+      group.add(lane, railL, railR, charge);
+      this.parent.add(group);
+      slot = { group, lane, railL, railR, charge, railMat, chargeMat };
+      this.slots.push(slot);
+    } else {
+      slot.railMat.color.setHex(railColor);
+      slot.chargeMat.color.setHex(chargeColor);
+      slot.group.visible = true;
+    }
+    this.cursor++;
+    return slot;
+  }
+
+  public hideUnused(): void {
+    for (let i = this.cursor; i < this.prevUsed; i++) {
+      this.slots[i].group.visible = false;
+    }
+    this.prevUsed = this.cursor;
+  }
+
+  public dispose(): void {
+    for (const slot of this.slots) {
+      slot.railMat.dispose();
+      slot.chargeMat.dispose();
+      this.parent.remove(slot.group);
+    }
+    this.slots.length = 0;
+    this.cursor = 0;
+    this.prevUsed = 0;
+  }
+}
+
 export class ThreeRenderer {
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
@@ -128,10 +382,10 @@ export class ThreeRenderer {
   private chestMeshes = new Map<string, { group: THREE.Group; lid: THREE.Object3D }>();
   private portalGroup: THREE.Group | null = null;
 
-  // Pooled transient VFX container (rebuilt cheaply per frame for crisp sync)
-  private transientGroup!: THREE.Group;
+  // Pooled transient VFX container (reuses pooled meshes/materials across frames)
+  private transientGroup = new THREE.Group();
 
-  // Shared geometries (never disposed in clearTransientGroup)
+  // Shared geometries (never disposed in clearGroup)
   private sharedBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   private sharedSphereGeo = new THREE.SphereGeometry(1, 14, 12);
   private sharedRingGeo = new THREE.RingGeometry(0.91, 1, 44);
@@ -142,6 +396,88 @@ export class ThreeRenderer {
   private sharedCleaveOuterGeo = new THREE.RingGeometry(0.62, 1.0, 26, 1, -Math.PI * 0.46, Math.PI * 0.92);
   private sharedCleaveInnerGeo = new THREE.RingGeometry(0.42, 0.72, 22, 1, -Math.PI * 0.4, Math.PI * 0.8);
   private sharedGeos = new Set<THREE.BufferGeometry>();
+
+  // Caches for parsed hex colors and immutable constant-opacity VFX materials
+  private hexColorCache = new Map<string, number>();
+  private cachedVfxMaterials = new Map<number, THREE.MeshBasicMaterial>();
+
+  // Typed transient VFX pools separated by geometry and render state
+  private discTransparentPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedDiscGeo,
+    true,
+    false,
+    THREE.FrontSide
+  );
+  private ringDoubleSidedPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedRingGeo,
+    true,
+    false,
+    THREE.DoubleSide
+  );
+  private ringThinDoubleSidedPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedRingThinGeo,
+    true,
+    false,
+    THREE.DoubleSide
+  );
+  private cleaveOuterDoubleSidedPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedCleaveOuterGeo,
+    true,
+    false,
+    THREE.DoubleSide
+  );
+  private cleaveInnerDoubleSidedPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedCleaveInnerGeo,
+    true,
+    false,
+    THREE.DoubleSide
+  );
+  private sphereTransparentPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedSphereGeo,
+    true,
+    false,
+    THREE.FrontSide
+  );
+  private coneTransparentPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedConeGeo,
+    true,
+    false,
+    THREE.FrontSide
+  );
+  private boxTransparentPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedBoxGeo,
+    true,
+    false,
+    THREE.FrontSide
+  );
+  private cylTransparentPool = new MutableMeshPool(
+    this.transientGroup,
+    this.sharedCylGeo,
+    true,
+    false,
+    THREE.FrontSide
+  );
+
+  // Shared-material pools for constant-opacity visuals (projectiles & ground beams)
+  private sphereOpaquePool = new SharedMaterialMeshPool(this.transientGroup, this.sharedSphereGeo);
+  private sphereShellPool = new SharedMaterialMeshPool(this.transientGroup, this.sharedSphereGeo);
+  private sphereSharedTransparentPool = new SharedMaterialMeshPool(this.transientGroup, this.sharedSphereGeo);
+  private coneSharedTransparentPool = new SharedMaterialMeshPool(this.transientGroup, this.sharedConeGeo);
+  private cylSharedTransparentPool = new SharedMaterialMeshPool(this.transientGroup, this.sharedCylGeo);
+
+  // Pooled compound transform groups for boss telegraphs
+  private bossRunePool = new BossRunePool(this.transientGroup, this.sharedBoxGeo);
+  private bossSunderPool = new BossSunderPool(this.transientGroup, this.sharedBoxGeo, () =>
+    this.getCachedBasicMaterial(0xff2e1c, true, 0.24, false)
+  );
 
   constructor(
     private webglCanvas: HTMLCanvasElement,
@@ -245,7 +581,6 @@ export class ThreeRenderer {
 
     this.worldGroup = new THREE.Group();
     this.dynamicGroup = new THREE.Group();
-    this.transientGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
     this.scene.add(this.dynamicGroup);
     this.scene.add(this.transientGroup);
@@ -1717,8 +2052,95 @@ export class ThreeRenderer {
     }
   }
 
+  private parseHexColor(color: string, fallback: number): number {
+    let parsed = this.hexColorCache.get(color);
+    if (parsed === undefined) {
+      parsed = parseInt(color.replace('#', ''), 16);
+      this.hexColorCache.set(color, parsed);
+    }
+    return parsed || fallback;
+  }
+
+  private getCachedBasicMaterial(
+    color: number,
+    transparent: boolean,
+    opacity: number,
+    depthWrite: boolean,
+    side: THREE.Side = THREE.FrontSide
+  ): THREE.MeshBasicMaterial {
+    const key =
+      ((((side * 2 + (transparent ? 1 : 0)) * 2 + (depthWrite ? 1 : 0)) * 1024 +
+        Math.round(opacity * 1000)) *
+        0x1000000) +
+      (color & 0xffffff);
+    let mat = this.cachedVfxMaterials.get(key);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent,
+        opacity,
+        depthWrite,
+        side,
+      });
+      this.cachedVfxMaterials.set(key, mat);
+    }
+    return mat;
+  }
+
+  public dispose(): void {
+    this.discTransparentPool.dispose();
+    this.ringDoubleSidedPool.dispose();
+    this.ringThinDoubleSidedPool.dispose();
+    this.cleaveOuterDoubleSidedPool.dispose();
+    this.cleaveInnerDoubleSidedPool.dispose();
+    this.sphereTransparentPool.dispose();
+    this.coneTransparentPool.dispose();
+    this.boxTransparentPool.dispose();
+    this.cylTransparentPool.dispose();
+    this.sphereOpaquePool.dispose();
+    this.sphereShellPool.dispose();
+    this.sphereSharedTransparentPool.dispose();
+    this.coneSharedTransparentPool.dispose();
+    this.cylSharedTransparentPool.dispose();
+    this.bossRunePool.dispose();
+    this.bossSunderPool.dispose();
+
+    for (const mat of this.cachedVfxMaterials.values()) {
+      mat.dispose();
+    }
+    this.cachedVfxMaterials.clear();
+    this.hexColorCache.clear();
+
+    for (const geo of this.sharedGeos) {
+      geo.dispose();
+    }
+
+    if (this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+    }
+    if (this.webglAvailable && this.renderer) {
+      this.renderer.dispose();
+    }
+  }
+
   private updateTransientVfxAndLights(state: GameState): void {
-    this.clearGroup(this.transientGroup, true);
+    this.discTransparentPool.reset();
+    this.ringDoubleSidedPool.reset();
+    this.ringThinDoubleSidedPool.reset();
+    this.cleaveOuterDoubleSidedPool.reset();
+    this.cleaveInnerDoubleSidedPool.reset();
+    this.sphereTransparentPool.reset();
+    this.coneTransparentPool.reset();
+    this.boxTransparentPool.reset();
+    this.cylTransparentPool.reset();
+    this.sphereOpaquePool.reset();
+    this.sphereShellPool.reset();
+    this.sphereSharedTransparentPool.reset();
+    this.coneSharedTransparentPool.reset();
+    this.cylSharedTransparentPool.reset();
+    this.bossRunePool.reset();
+    this.bossSunderPool.reset();
 
     let skillLightIdx = 0;
     const assignSkillLight = (x: number, y: number, z: number, color: number, intensity: number) => {
@@ -1730,18 +2152,16 @@ export class ThreeRenderer {
     };
 
     // 1. Ground Decals (scorch, frost, blood)
-    for (const d of state.decals) {
+    const maxDecals = Math.min(state.decals.length, MAX_TRANSIENT_DECALS);
+    for (let i = 0; i < maxDecals; i++) {
+      const d = state.decals[i];
       const baseAlpha = d.kind === 'frost' ? 0.28 : d.kind === 'scorch' ? 0.48 : 0.52;
       const alpha = Math.max(0, 1 - d.elapsed / d.duration) * baseAlpha;
       const color = d.kind === 'frost' ? 0x70e0ff : d.kind === 'scorch' ? 0x160d0c : 0x621018;
-      const mesh = new THREE.Mesh(
-        this.sharedDiscGeo,
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, depthWrite: false })
-      );
-      mesh.rotation.x = -Math.PI / 2;
+      const mesh = this.discTransparentPool.acquire(color, alpha);
+      mesh.rotation.set(-Math.PI / 2, 0, 0);
       mesh.position.set(d.x, 0.42, d.y);
       mesh.scale.setScalar(d.radius);
-      this.transientGroup.add(mesh);
     }
 
     // 2. Boss Ground Telegraphs (crisp outer ring + expanding inner fill + pulsing warning rune!)
@@ -1752,117 +2172,56 @@ export class ThreeRenderer {
 
       if (t.kind === 'slam' || t.kind === 'nova') {
         // High-contrast outer danger border ring
-        const outer = new THREE.Mesh(
-          this.sharedRingGeo,
-          new THREE.MeshBasicMaterial({
-            color: imminent ? 0xffd26a : 0xff2e1e,
-            transparent: true,
-            opacity: 0.95,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        outer.rotation.x = -Math.PI / 2;
+        const outer = this.ringDoubleSidedPool.acquire(imminent ? 0xffd26a : 0xff2e1e, 0.95);
+        outer.rotation.set(-Math.PI / 2, 0, 0);
         outer.position.set(t.x, 1.6, t.y);
         outer.scale.setScalar(t.radius);
-        this.transientGroup.add(outer);
 
         // Subtle outer halo rim
-        const halo = new THREE.Mesh(
-          this.sharedRingThinGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0xff8c38,
-            transparent: true,
-            opacity: 0.55 * pulse,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        halo.rotation.x = -Math.PI / 2;
+        const halo = this.ringThinDoubleSidedPool.acquire(0xff8c38, 0.55 * pulse);
+        halo.rotation.set(-Math.PI / 2, 0, 0);
         halo.position.set(t.x, 1.5, t.y);
         halo.scale.setScalar(t.radius * 1.05);
-        this.transientGroup.add(halo);
 
         // Expanding inner danger fill
-        const fill = new THREE.Mesh(
-          this.sharedDiscGeo,
-          new THREE.MeshBasicMaterial({
-            color: imminent ? 0xff6e28 : 0xe8281c,
-            transparent: true,
-            opacity: 0.22 + progress * 0.42,
-            depthWrite: false,
-          })
+        const fill = this.discTransparentPool.acquire(
+          imminent ? 0xff6e28 : 0xe8281c,
+          0.22 + progress * 0.42
         );
-        fill.rotation.x = -Math.PI / 2;
+        fill.rotation.set(-Math.PI / 2, 0, 0);
         fill.position.set(t.x, 1.1, t.y);
         fill.scale.setScalar(Math.max(4, t.radius * progress));
-        this.transientGroup.add(fill);
 
         // Pulsing rotating warning rune cross inside the telegraph
-        const runeGroup = new THREE.Group();
-        runeGroup.position.set(t.x, 1.75, t.y);
-        runeGroup.rotation.y = state.time * 1.8;
-        const runeMat = new THREE.MeshBasicMaterial({
-          color: imminent ? 0xfff0b0 : 0xffa042,
-          transparent: true,
-          opacity: 0.65 * pulse,
-          depthWrite: false,
-        });
-        const bar1 = new THREE.Mesh(this.sharedBoxGeo, runeMat);
-        bar1.scale.set(t.radius * 1.3, 0.3, 3.2);
-        const bar2 = new THREE.Mesh(this.sharedBoxGeo, runeMat);
-        bar2.scale.set(3.2, 0.3, t.radius * 1.3);
-        runeGroup.add(bar1, bar2);
-        this.transientGroup.add(runeGroup);
+        const rune = this.bossRunePool.acquire(imminent ? 0xfff0b0 : 0xffa042, 0.65 * pulse);
+        rune.group.position.set(t.x, 1.75, t.y);
+        rune.group.rotation.set(0, state.time * 1.8, 0);
+        rune.bar1.scale.set(t.radius * 1.3, 0.3, 3.2);
+        rune.bar2.scale.set(3.2, 0.3, t.radius * 1.3);
 
         assignSkillLight(t.x, 58, t.y, imminent ? 0xff8c28 : 0xff2818, 3000 * (0.65 + progress * 0.65));
       } else if (t.kind === 'sunder') {
-        const group = new THREE.Group();
-        group.position.set(t.x, 1.4, t.y);
-        group.rotation.y = -t.angle;
+        const sunder = this.bossSunderPool.acquire(
+          imminent ? 0xffdf78 : 0xff5a28,
+          imminent ? 0xffb238 : 0xff6824
+        );
+        sunder.group.position.set(t.x, 1.4, t.y);
+        sunder.group.rotation.set(0, -t.angle, 0);
 
-        const baseMat = new THREE.MeshBasicMaterial({
-          color: 0xff2e1c,
-          transparent: true,
-          opacity: 0.24,
-          depthWrite: false,
-        });
-        const lane = new THREE.Mesh(this.sharedBoxGeo, baseMat);
-        lane.scale.set(t.length, 0.3, t.width);
-        lane.position.x = t.length / 2;
-        group.add(lane);
+        sunder.lane.scale.set(t.length, 0.3, t.width);
+        sunder.lane.position.set(t.length / 2, 0, 0);
 
         // Crisp side warning rails
-        const railMat = new THREE.MeshBasicMaterial({
-          color: imminent ? 0xffdf78 : 0xff5a28,
-          transparent: true,
-          opacity: 0.92,
-          depthWrite: false,
-        });
-        const railL = new THREE.Mesh(this.sharedBoxGeo, railMat);
-        railL.scale.set(t.length, 0.5, 3.2);
-        railL.position.set(t.length / 2, 0.2, -t.width / 2);
-        const railR = new THREE.Mesh(this.sharedBoxGeo, railMat);
-        railR.scale.set(t.length, 0.5, 3.2);
-        railR.position.set(t.length / 2, 0.2, t.width / 2);
-        group.add(railL, railR);
+        sunder.railL.scale.set(t.length, 0.5, 3.2);
+        sunder.railL.position.set(t.length / 2, 0.2, -t.width / 2);
+        sunder.railR.scale.set(t.length, 0.5, 3.2);
+        sunder.railR.position.set(t.length / 2, 0.2, t.width / 2);
 
         // Advancing molten charge fill
         const chargeLen = Math.max(8, t.length * progress);
-        const charge = new THREE.Mesh(
-          this.sharedBoxGeo,
-          new THREE.MeshBasicMaterial({
-            color: imminent ? 0xffb238 : 0xff6824,
-            transparent: true,
-            opacity: 0.62,
-            depthWrite: false,
-          })
-        );
-        charge.scale.set(chargeLen, 0.4, t.width * 0.88);
-        charge.position.set(chargeLen / 2, 0.35, 0);
-        group.add(charge);
+        sunder.charge.scale.set(chargeLen, 0.4, t.width * 0.88);
+        sunder.charge.position.set(chargeLen / 2, 0.35, 0);
 
-        this.transientGroup.add(group);
         assignSkillLight(
           t.x + Math.cos(t.angle) * t.length * 0.5,
           48,
@@ -1875,61 +2234,45 @@ export class ThreeRenderer {
 
     // 3. Projectiles (Incandescent Fireballs + ember trail, Enemy Bolts, Boss Orbs)
     for (const p of state.projectiles) {
-      const hex = parseInt(p.color.replace('#', ''), 16) || 0xff7a2b;
+      const hex = this.parseHexColor(p.color, 0xff7a2b);
       const angle = Math.atan2(p.vy, p.vx);
 
       // White-hot incandescent core
-      const hotCore = new THREE.Mesh(
-        this.sharedSphereGeo,
-        new THREE.MeshBasicMaterial({ color: p.owner === 'player' ? 0xfff5cc : 0xffffff })
+      const hotCore = this.sphereOpaquePool.acquire(
+        this.getCachedBasicMaterial(p.owner === 'player' ? 0xfff5cc : 0xffffff, false, 1, true)
       );
+      hotCore.rotation.set(0, 0, 0);
       hotCore.position.set(p.x, 26, p.y);
       hotCore.scale.setScalar(p.radius * 0.72);
-      this.transientGroup.add(hotCore);
 
       // Vivid colored shell
-      const shell = new THREE.Mesh(
-        this.sharedSphereGeo,
-        new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.88 })
+      const shell = this.sphereShellPool.acquire(
+        this.getCachedBasicMaterial(hex, true, 0.88, true)
       );
+      shell.rotation.set(0, 0, 0);
       shell.position.set(p.x, 26, p.y);
       shell.scale.setScalar(p.radius * 1.25);
-      this.transientGroup.add(shell);
 
       // Outer heat halo
-      const halo = new THREE.Mesh(
-        this.sharedSphereGeo,
-        new THREE.MeshBasicMaterial({
-          color: p.owner === 'player' ? 0xffae42 : hex,
-          transparent: true,
-          opacity: 0.36,
-          depthWrite: false,
-        })
+      const halo = this.sphereSharedTransparentPool.acquire(
+        this.getCachedBasicMaterial(p.owner === 'player' ? 0xffae42 : hex, true, 0.36, false)
       );
+      halo.rotation.set(0, 0, 0);
       halo.position.set(p.x, 26, p.y);
       halo.scale.setScalar(p.radius * 2.05);
-      this.transientGroup.add(halo);
 
       // Trailing ember comet tail opposite velocity
       const tailLen = p.radius * 3.8;
-      const tail = new THREE.Mesh(
-        this.sharedConeGeo,
-        new THREE.MeshBasicMaterial({
-          color: hex,
-          transparent: true,
-          opacity: 0.65,
-          depthWrite: false,
-        })
+      const tail = this.coneSharedTransparentPool.acquire(
+        this.getCachedBasicMaterial(hex, true, 0.65, false)
       );
       tail.position.set(
         p.x - Math.cos(angle) * tailLen * 0.55,
         26,
         p.y - Math.sin(angle) * tailLen * 0.55
       );
-      tail.rotation.z = Math.PI / 2;
-      tail.rotation.y = -angle;
+      tail.rotation.set(0, -angle, Math.PI / 2);
       tail.scale.set(p.radius * 0.95, tailLen, p.radius * 0.95);
-      this.transientGroup.add(tail);
 
       if (p.owner === 'player') {
         assignSkillLight(p.x, 38, p.y, 0xff7824, 2600);
@@ -1940,244 +2283,147 @@ export class ThreeRenderer {
     for (const fx of state.effects) {
       const t = Math.min(1, fx.elapsed / Math.max(0.01, fx.duration));
       const inv = 1 - t;
-      const hex = parseInt(fx.color.replace('#', ''), 16) || 0xff9842;
+      const hex = this.parseHexColor(fx.color, 0xff9842);
 
       if (fx.kind === 'cleave') {
         // Layered metallic steel outer arc + crimson/gold inner slash arc
-        const outerArc = new THREE.Mesh(
-          this.sharedCleaveOuterGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0xfff2cc,
-            transparent: true,
-            opacity: inv * 0.92,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        outerArc.rotation.x = -Math.PI / 2;
-        outerArc.rotation.z = fx.angle;
+        const outerArc = this.cleaveOuterDoubleSidedPool.acquire(0xfff2cc, inv * 0.92);
+        outerArc.rotation.set(-Math.PI / 2, 0, fx.angle);
         outerArc.position.set(fx.x, 23, fx.y);
         outerArc.scale.setScalar(fx.radius * (0.88 + t * 0.16));
-        this.transientGroup.add(outerArc);
 
-        const innerArc = new THREE.Mesh(
-          this.sharedCleaveInnerGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0xe84838,
-            transparent: true,
-            opacity: inv * 0.72,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        innerArc.rotation.x = -Math.PI / 2;
-        innerArc.rotation.z = fx.angle;
+        const innerArc = this.cleaveInnerDoubleSidedPool.acquire(0xe84838, inv * 0.72);
+        innerArc.rotation.set(-Math.PI / 2, 0, fx.angle);
         innerArc.position.set(fx.x, 21.5, fx.y);
         innerArc.scale.setScalar(fx.radius * (0.82 + t * 0.14));
-        this.transientGroup.add(innerArc);
         assignSkillLight(fx.x, 36, fx.y, 0xffc878, 1600 * inv);
       } else if (fx.kind === 'frostNova') {
         const r = Math.max(8, fx.radius * (0.24 + 0.82 * t));
         // Expanding frost ground ring + icy mist disc
-        const ring = new THREE.Mesh(
-          this.sharedRingGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0x9cf0ff,
-            transparent: true,
-            opacity: inv * 0.95,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        ring.rotation.x = -Math.PI / 2;
+        const ring = this.ringDoubleSidedPool.acquire(0x9cf0ff, inv * 0.95);
+        ring.rotation.set(-Math.PI / 2, 0, 0);
         ring.position.set(fx.x, 10, fx.y);
         ring.scale.setScalar(r);
-        this.transientGroup.add(ring);
 
-        const mist = new THREE.Mesh(
-          this.sharedDiscGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0x4cc4ff,
-            transparent: true,
-            opacity: inv * 0.28,
-            depthWrite: false,
-          })
-        );
-        mist.rotation.x = -Math.PI / 2;
+        const mist = this.discTransparentPool.acquire(0x4cc4ff, inv * 0.28);
+        mist.rotation.set(-Math.PI / 2, 0, 0);
         mist.position.set(fx.x, 2, fx.y);
         mist.scale.setScalar(r * 0.95);
-        this.transientGroup.add(mist);
 
         // 10 radial crystalline ice spikes erupting outward
         const spikeCount = 10;
-        const spikeMat = new THREE.MeshBasicMaterial({
-          color: 0xc2f6ff,
-          transparent: true,
-          opacity: inv * 0.9,
-          depthWrite: false,
-        });
+        const spikeOpacity = inv * 0.9;
         const spikeH = 26 * (0.5 + Math.sin(t * Math.PI) * 0.75);
         for (let i = 0; i < spikeCount; i++) {
           const a = (i / spikeCount) * Math.PI * 2 + 0.3;
-          const spike = new THREE.Mesh(this.sharedConeGeo, spikeMat);
+          const spike = this.coneTransparentPool.acquire(0xc2f6ff, spikeOpacity);
           spike.position.set(fx.x + Math.cos(a) * r * 0.82, spikeH * 0.4, fx.y + Math.sin(a) * r * 0.82);
-          spike.rotation.y = -a;
-          spike.rotation.z = -0.35;
+          spike.rotation.set(0, -a, -0.35);
           spike.scale.set(5.5, spikeH, 5.5);
-          this.transientGroup.add(spike);
         }
         assignSkillLight(fx.x, 48, fx.y, 0x62deff, 3400 * inv);
       } else if (fx.kind === 'explosion' || fx.kind === 'bossSlam' || fx.kind === 'deathBurst') {
         const r = Math.max(8, fx.radius * (0.28 + 0.78 * t));
         // Incandescent core flash + outer blast dome + expanding ground shockwave ring
-        const blast = new THREE.Mesh(
-          this.sharedSphereGeo,
-          new THREE.MeshBasicMaterial({
-            color: hex,
-            transparent: true,
-            opacity: inv * 0.68,
-            depthWrite: false,
-          })
-        );
+        const blast = this.sphereTransparentPool.acquire(hex, inv * 0.68);
+        blast.rotation.set(0, 0, 0);
         blast.position.set(fx.x, 16, fx.y);
         blast.scale.set(r, r * 0.48, r);
-        this.transientGroup.add(blast);
 
         if (t < 0.45) {
-          const flash = new THREE.Mesh(
-            this.sharedSphereGeo,
-            new THREE.MeshBasicMaterial({
-              color: 0xfff2c2,
-              transparent: true,
-              opacity: (1 - t / 0.45) * 0.85,
-              depthWrite: false,
-            })
-          );
+          const flash = this.sphereTransparentPool.acquire(0xfff2c2, (1 - t / 0.45) * 0.85);
+          flash.rotation.set(0, 0, 0);
           flash.position.set(fx.x, 18, fx.y);
           flash.scale.setScalar(r * 0.48);
-          this.transientGroup.add(flash);
         }
 
-        const shock = new THREE.Mesh(
-          this.sharedRingGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0xffc86b,
-            transparent: true,
-            opacity: inv * 0.88,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        shock.rotation.x = -Math.PI / 2;
+        const shock = this.ringDoubleSidedPool.acquire(0xffc86b, inv * 0.88);
+        shock.rotation.set(-Math.PI / 2, 0, 0);
         shock.position.set(fx.x, 4, fx.y);
         shock.scale.setScalar(r * 1.15);
-        this.transientGroup.add(shock);
         assignSkillLight(fx.x, 50, fx.y, hex, 3600 * inv);
       } else if (fx.kind === 'dashTrail' || fx.kind === 'bossSunder') {
         const midX = fx.x + Math.cos(fx.angle) * (fx.radius * 0.5);
         const midZ = fx.y + Math.sin(fx.angle) * (fx.radius * 0.5);
         const w = fx.kind === 'bossSunder' ? 48 : 22;
 
-        const ribbon = new THREE.Mesh(
-          this.sharedBoxGeo,
-          new THREE.MeshBasicMaterial({
-            color: hex,
-            transparent: true,
-            opacity: inv * 0.72,
-            depthWrite: false,
-          })
-        );
+        const ribbon = this.boxTransparentPool.acquire(hex, inv * 0.72);
         ribbon.position.set(midX, 12, midZ);
-        ribbon.rotation.y = -fx.angle;
+        ribbon.rotation.set(0, -fx.angle, 0);
         ribbon.scale.set(Math.max(10, fx.radius), 7, w);
-        this.transientGroup.add(ribbon);
 
         // Bright molten core streak
-        const coreRibbon = new THREE.Mesh(
-          this.sharedBoxGeo,
-          new THREE.MeshBasicMaterial({
-            color: 0xffe8a0,
-            transparent: true,
-            opacity: inv * 0.85,
-            depthWrite: false,
-          })
-        );
+        const coreRibbon = this.boxTransparentPool.acquire(0xffe8a0, inv * 0.85);
         coreRibbon.position.set(midX, 14, midZ);
-        coreRibbon.rotation.y = -fx.angle;
+        coreRibbon.rotation.set(0, -fx.angle, 0);
         coreRibbon.scale.set(Math.max(8, fx.radius * 0.92), 3.5, w * 0.36);
-        this.transientGroup.add(coreRibbon);
         assignSkillLight(midX, 38, midZ, hex, 2500 * inv);
       } else if (fx.kind === 'levelUp' || fx.kind === 'shrinePulse' || fx.kind === 'flask') {
-        const beam = new THREE.Mesh(
-          this.sharedCylGeo,
-          new THREE.MeshBasicMaterial({
-            color: hex,
-            transparent: true,
-            opacity: inv * 0.48,
-            depthWrite: false,
-          })
-        );
+        const beam = this.cylTransparentPool.acquire(hex, inv * 0.48);
+        beam.rotation.set(0, 0, 0);
         beam.position.set(fx.x, 70, fx.y);
         beam.scale.set(22 + t * 28, 140, 22 + t * 28);
-        this.transientGroup.add(beam);
       }
     }
 
     // 5. 3D Particles (sparks, shards, embers)
-    const maxParticles = Math.min(state.particles.length, 90);
+    const maxParticles = Math.min(state.particles.length, MAX_TRANSIENT_PARTICLES);
     for (let i = 0; i < maxParticles; i++) {
       const pt = state.particles[i];
       const inv = Math.max(0, 1 - pt.elapsed / Math.max(0.01, pt.duration));
-      const hex = parseInt(pt.color.replace('#', ''), 16) || 0xffa24d;
-      const mesh = new THREE.Mesh(
-        this.sharedBoxGeo,
-        new THREE.MeshBasicMaterial({
-          color: hex,
-          transparent: true,
-          opacity: inv * 0.9,
-          depthWrite: false,
-        })
-      );
+      const hex = this.parseHexColor(pt.color, 0xffa24d);
+      const mesh = this.boxTransparentPool.acquire(hex, inv * 0.9);
+      mesh.rotation.set(0, 0, 0);
       mesh.position.set(pt.x, 14 + (1 - inv) * 24, pt.y);
       const s = pt.size * (0.6 + inv * 0.9);
       mesh.scale.set(s, s, s);
-      this.transientGroup.add(mesh);
     }
 
     // 6. Ground Loot & Support Gem Vertical Glow Beams
     for (const g of state.groundLoot) {
       const style = RARITY_STYLES[g.item.rarity];
       const beamH = g.item.rarity === 'unique' ? 140 : g.item.rarity === 'rare' ? 110 : 62;
-      const beam = new THREE.Mesh(
-        this.sharedCylGeo,
-        new THREE.MeshBasicMaterial({
-          color: style.beamHex,
-          transparent: true,
-          opacity: g.item.rarity === 'normal' ? 0.25 : 0.48,
-          depthWrite: false,
-        })
+      const beam = this.cylSharedTransparentPool.acquire(
+        this.getCachedBasicMaterial(
+          style.beamHex,
+          true,
+          g.item.rarity === 'normal' ? 0.25 : 0.48,
+          false
+        )
       );
+      beam.rotation.set(0, 0, 0);
       beam.position.set(g.x, beamH / 2, g.y);
       beam.scale.set(3.2, beamH, 3.2);
-      this.transientGroup.add(beam);
     }
 
     for (const gg of state.groundGems) {
       const def = SUPPORT_GEMS[gg.gem.kind];
       const hex = def.color === 'green' ? 0x49e082 : def.color === 'red' ? 0xff4d4d : 0x4da6ff;
-      const beam = new THREE.Mesh(
-        this.sharedCylGeo,
-        new THREE.MeshBasicMaterial({
-          color: hex,
-          transparent: true,
-          opacity: 0.62,
-          depthWrite: false,
-        })
+      const beam = this.cylSharedTransparentPool.acquire(
+        this.getCachedBasicMaterial(hex, true, 0.62, false)
       );
+      beam.rotation.set(0, 0, 0);
       beam.position.set(gg.x, 60, gg.y);
       beam.scale.set(4, 120, 4);
-      this.transientGroup.add(beam);
     }
+
+    // Hide any unused pooled meshes/groups from previous frames
+    this.discTransparentPool.hideUnused();
+    this.ringDoubleSidedPool.hideUnused();
+    this.ringThinDoubleSidedPool.hideUnused();
+    this.cleaveOuterDoubleSidedPool.hideUnused();
+    this.cleaveInnerDoubleSidedPool.hideUnused();
+    this.sphereTransparentPool.hideUnused();
+    this.coneTransparentPool.hideUnused();
+    this.boxTransparentPool.hideUnused();
+    this.cylTransparentPool.hideUnused();
+    this.sphereOpaquePool.hideUnused();
+    this.sphereShellPool.hideUnused();
+    this.sphereSharedTransparentPool.hideUnused();
+    this.coneSharedTransparentPool.hideUnused();
+    this.cylSharedTransparentPool.hideUnused();
+    this.bossRunePool.hideUnused();
+    this.bossSunderPool.hideUnused();
 
     // Turn off any unused skill lights
     for (let i = skillLightIdx; i < this.skillLights.length; i++) {
