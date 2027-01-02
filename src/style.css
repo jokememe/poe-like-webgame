@@ -1172,6 +1172,9 @@ body,
 /* === TOOLTIP === */
 .arpg-tooltip {
   position: fixed;
+  left: 0;
+  top: 0;
+  will-change: transform;
   z-index: 90;
   min-width: 210px;
   max-width: 290px;
