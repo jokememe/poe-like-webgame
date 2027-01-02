@@ -23,6 +23,7 @@ import {
   PASSIVE_TREE_NODES,
   allocatePassiveNode,
   refundPassiveNode,
+  resetPassiveTree,
 } from './passiveTree';
 import { computeCharacterStats, xpRequiredForLevel } from './stats';
 import type {
@@ -444,6 +445,16 @@ export function allocatePassive(state: GameState, nodeId: string): boolean {
 export function refundPassive(state: GameState, nodeId: string): boolean {
   const { player } = state;
   const result = refundPassiveNode(nodeId, player.allocatedPassives, player.passivePoints);
+  if (!result.changed) return false;
+  player.allocatedPassives = result.allocatedIds;
+  player.passivePoints = result.availablePoints;
+  recalculatePlayerStats(state);
+  return true;
+}
+
+export function resetAllPassives(state: GameState): boolean {
+  const { player } = state;
+  const result = resetPassiveTree(player.allocatedPassives, player.passivePoints);
   if (!result.changed) return false;
   player.allocatedPassives = result.allocatedIds;
   player.passivePoints = result.availablePoints;

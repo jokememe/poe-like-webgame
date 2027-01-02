@@ -15,6 +15,7 @@ import {
   pickupGroundLoot,
   pickupNearestLoot,
   refundPassive,
+  resetAllPassives,
   socketGemInSkill,
   unequipSlot,
   unsocketGemFromSkill,
@@ -206,6 +207,12 @@ const passiveTreePanel = new PassiveTreePanel(
       }
       passiveTreePanel.update(state);
     },
+    onResetAll: () => {
+      if (resetAllPassives(state)) {
+        sound.play({ kind: 'uiClick' });
+      }
+      passiveTreePanel.update(state);
+    },
     onClose: () => {
       passiveTreePanel.setOpen(false);
       syncPauseState();
@@ -217,8 +224,29 @@ const passiveTreePanel = new PassiveTreePanel(
 // === INPUT HANDLING ===
 window.addEventListener('resize', () => renderer.resize());
 
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+
+  if (isEditableEventTarget(e.target)) {
+    if (code === 'Escape' && !e.repeat && passiveTreePanel.isOpen()) {
+      e.preventDefault();
+      if (passiveTreePanel.hasActiveSearch()) {
+        passiveTreePanel.clearSearch();
+      } else {
+        (e.target as HTMLElement).blur();
+        passiveTreePanel.setOpen(false);
+        syncPauseState();
+      }
+    }
+    return;
+  }
+
   if (
     ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)
   ) {
@@ -288,7 +316,13 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (code === 'Escape') {
-    if (passiveTreePanel.isOpen()) passiveTreePanel.setOpen(false);
+    if (passiveTreePanel.isOpen()) {
+      if (passiveTreePanel.hasActiveSearch()) {
+        passiveTreePanel.clearSearch();
+        return;
+      }
+      passiveTreePanel.setOpen(false);
+    }
     else if (inventoryPanel.isOpen()) inventoryPanel.setOpen(false);
     else if (gemPanel.isOpen()) gemPanel.setOpen(false);
     else if (hud.isHelpOpen()) hud.setHelpOpen(false);

@@ -464,3 +464,66 @@ export function refundPassiveNode(
     changed: true,
   };
 }
+
+export function canResetPassiveTree(allocatedIds: readonly string[]): boolean {
+  return allocatedIds.some((id) => id !== ORIGIN_NODE_ID);
+}
+
+/**
+ * Refunds all allocated passive nodes except ORIGIN_NODE_ID and returns their
+ * spent points to availablePoints.
+ */
+export function resetPassiveTree(
+  allocatedIds: readonly string[],
+  availablePoints: number
+): { allocatedIds: string[]; availablePoints: number; changed: boolean } {
+  const nonOriginIds = new Set<string>();
+  for (const id of allocatedIds) {
+    if (id !== ORIGIN_NODE_ID) {
+      nonOriginIds.add(id);
+    }
+  }
+  const refundedCount = nonOriginIds.size;
+  if (refundedCount === 0) {
+    return {
+      allocatedIds: [ORIGIN_NODE_ID],
+      availablePoints,
+      changed: false,
+    };
+  }
+  return {
+    allocatedIds: [ORIGIN_NODE_ID],
+    availablePoints: availablePoints + refundedCount,
+    changed: true,
+  };
+}
+
+/**
+ * Case-insensitive substring matcher across passive node metadata and stat modifiers.
+ */
+export function matchesPassiveNodeQuery(node: PassiveNode, query: string): boolean {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return false;
+
+  if (node.name.toLowerCase().includes(normalized)) return true;
+  if (node.description.toLowerCase().includes(normalized)) return true;
+  if (node.branch.toLowerCase().includes(normalized)) return true;
+  if (node.tier.toLowerCase().includes(normalized)) return true;
+  return node.modifiers.some((mod) => mod.stat.toLowerCase().includes(normalized));
+}
+
+export function findMatchingPassiveNodeIds(
+  query: string,
+  nodes: readonly PassiveNode[] = PASSIVE_TREE_NODES
+): Set<string> {
+  const matches = new Set<string>();
+  if (!query.trim()) return matches;
+
+  for (const node of nodes) {
+    if (matchesPassiveNodeQuery(node, query)) {
+      matches.add(node.id);
+    }
+  }
+  return matches;
+}
+
