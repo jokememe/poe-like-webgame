@@ -110,6 +110,13 @@ export const HUD_SVG_ICONS = {
       <path d="M3.5 7.5 L7 7.5 L11 4 L11 16 L7 12.5 L3.5 12.5 Z" fill="#7a6d62" stroke="#2c2420" stroke-width="0.9"/>
       <path d="M13.5 7.2 L17.5 12.8 M17.5 7.2 L13.5 12.8" stroke="#e05656" stroke-width="1.7" stroke-linecap="round"/>
     </svg>`,
+  warningSigil: `
+    <svg class="svg-icon webgl-sigil-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <polygon points="24,4 44,39 4,39" fill="rgba(42, 24, 14, 0.92)" stroke="#e9b854" stroke-width="2" stroke-linejoin="round"/>
+      <polygon points="24,9.5 39.5,36 8.5,36" fill="none" stroke="rgba(233, 196, 106, 0.4)" stroke-width="1" stroke-linejoin="round"/>
+      <path d="M24 16.5 L24 27.5" stroke="#ffd878" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="24" cy="32.5" r="2" fill="#ffd878"/>
+    </svg>`,
   gems: `
     <svg class="svg-icon nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
       <path d="M10 2.5 L16.5 7.2 L14 16.5 L6 16.5 L3.5 7.2 Z" fill="#253b4a" stroke="#62d4ff" stroke-width="1.4" stroke-linejoin="round"/>

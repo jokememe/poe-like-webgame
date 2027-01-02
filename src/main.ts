@@ -28,6 +28,7 @@ import {
   ThreeRenderer,
   findGemAtScreenPos,
   findLootAtScreenPos,
+  type WebGLStatus,
 } from './render/threeRenderer';
 import { GemPanel } from './ui/gemPanel';
 import { HudView } from './ui/hud';
@@ -46,7 +47,21 @@ const ptRoot = document.getElementById('passive-tree-root') as HTMLElement;
 const tooltipRoot = document.getElementById('tooltip-root') as HTMLElement;
 
 let state: GameState = createInitialGameState();
-const renderer = new ThreeRenderer(canvas, overlayCanvas);
+let uiInitialized = false;
+const handleWebGLStatusChange = (status: WebGLStatus) => {
+  if (!uiInitialized) return;
+  if (status !== 'ready') {
+    mouseLeftHeld = false;
+    mouseRightHeld = false;
+    state.hoveredEnemyId = null;
+    state.hoveredLootId = null;
+    state.hoveredGemId = null;
+    tooltip.hide();
+  }
+  hud.setWebGLStatus(status);
+  syncPauseState();
+};
+const renderer = new ThreeRenderer(canvas, overlayCanvas, handleWebGLStatusChange);
 const minimap = new MinimapView(minimapRoot);
 const tooltip = new TooltipController(tooltipRoot);
 const sound = new SoundEngine();
@@ -67,7 +82,7 @@ let mouseLeftHeld = false;
 let mouseRightHeld = false;
 
 function syncPauseState(): void {
-  state.paused = passiveTreePanel.isOpen() || hud.isHelpOpen();
+  state.paused = !renderer.isWebGLAvailable() || passiveTreePanel.isOpen() || hud.isHelpOpen();
 }
 
 const hud = new HudView(
@@ -213,6 +228,10 @@ const passiveTreePanel = new PassiveTreePanel(
   },
   tooltip
 );
+
+uiInitialized = true;
+hud.setWebGLStatus(renderer.getWebGLStatus());
+syncPauseState();
 
 // === INPUT HANDLING ===
 window.addEventListener('resize', () => renderer.resize());

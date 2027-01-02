@@ -62,6 +62,8 @@ const RARITY_STYLES: Record<
   },
 };
 
+export type WebGLStatus = 'ready' | 'unavailable' | 'context_lost';
+
 export class ThreeRenderer {
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
@@ -70,6 +72,7 @@ export class ThreeRenderer {
   private bloomPass: UnrealBloomPass | null = null;
   private usePostProcessing = false;
   private webglAvailable = true;
+  private webglStatus: WebGLStatus = 'ready';
 
   private overlayCanvas: HTMLCanvasElement;
   private overlayCtx: CanvasRenderingContext2D;
@@ -145,7 +148,8 @@ export class ThreeRenderer {
 
   constructor(
     private webglCanvas: HTMLCanvasElement,
-    overlayCanvas: HTMLCanvasElement
+    overlayCanvas: HTMLCanvasElement,
+    private onStatusChange?: (status: WebGLStatus) => void
   ) {
     this.overlayCanvas = overlayCanvas;
     const octx = overlayCanvas.getContext('2d');
@@ -156,6 +160,45 @@ export class ThreeRenderer {
 
     this.initThree();
     this.resize();
+  }
+
+  public isWebGLAvailable(): boolean {
+    return this.webglAvailable;
+  }
+
+  public getWebGLStatus(): WebGLStatus {
+    return this.webglStatus;
+  }
+
+  private setWebGLStatus(status: WebGLStatus): void {
+    const changed = this.webglStatus !== status;
+    this.webglStatus = status;
+    this.webglAvailable = status === 'ready';
+    if (changed) {
+      this.onStatusChange?.(status);
+    }
+  }
+
+  private clearOverlayCanvas(): void {
+    this.overlayCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.overlayCtx.clearRect(0, 0, this.width, this.height);
+  }
+
+  private registerContextListeners(): void {
+    this.webglCanvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.webglAvailable = false;
+      this.clearOverlayCanvas();
+      this.setWebGLStatus('context_lost');
+    });
+
+    this.webglCanvas.addEventListener('webglcontextrestored', () => {
+      if (!this.renderer || !this.camera) return;
+      this.webglAvailable = true;
+      this.builtWorldRef = null;
+      this.resize();
+      this.setWebGLStatus('ready');
+    });
   }
 
   private initThree(): void {
@@ -184,9 +227,11 @@ export class ThreeRenderer {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.08;
     } catch {
-      this.webglAvailable = false;
+      this.setWebGLStatus('unavailable');
       return;
     }
+
+    this.registerContextListeners();
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x06050b);
@@ -2189,6 +2234,16 @@ export class ThreeRenderer {
     const ctx = this.overlayCtx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
+
+    if (!this.webglAvailable) {
+      for (const g of state.groundLoot) {
+        g.screenBounds = undefined;
+      }
+      for (const gg of state.groundGems) {
+        gg.screenBounds = undefined;
+      }
+      return;
+    }
 
     // 1. Enemy overhead health bars (non-boss damaged or elite/hovered enemies)
     for (const enemy of state.enemies) {

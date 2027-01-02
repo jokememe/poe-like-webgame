@@ -2,6 +2,7 @@ import { SKILL_ORDER, SKILLS } from '../game/combat';
 import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
 import type { GameState, SkillId } from '../game/types';
+import type { WebGLStatus } from '../render/threeRenderer';
 import {
   FLASK_SVG_ICONS,
   GLOBE_FILIGREE_SVG,
@@ -20,6 +21,7 @@ export interface HudCallbacks {
   onToggleHelp: () => void;
   onToggleMute: () => void;
   onRestart: () => void;
+  onReloadPage?: () => void;
 }
 
 export class HudView {
@@ -80,6 +82,9 @@ export class HudView {
   private deathOverlayEl!: HTMLElement;
   private deathSummaryEl!: HTMLElement;
   private helpModalEl!: HTMLElement;
+  private webglErrorOverlayEl!: HTMLElement;
+  private webglErrorTitleEl!: HTMLElement;
+  private webglErrorDescEl!: HTMLElement;
   private helpOpen = false;
   private latestState: GameState | null = null;
 
@@ -268,6 +273,22 @@ export class HudView {
           </div>
         </div>
       </div>
+
+      <div id="webgl-error-overlay" class="modal-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="webgl-error-title" aria-describedby="webgl-error-desc">
+        <div class="webgl-error-modal">
+          <div class="webgl-warning-sigil">${HUD_SVG_ICONS.warningSigil}</div>
+          <h2 id="webgl-error-title">3D GRAPHICS UNAVAILABLE</h2>
+          <p id="webgl-error-desc" class="webgl-error-desc">
+            Ashen Path requires WebGL to render the dungeon. Your browser could not start 3D graphics or lost the GPU connection.
+          </p>
+          <ul class="webgl-error-tips">
+            <li>Enable hardware acceleration in your browser settings</li>
+            <li>Close other heavy graphics tabs or update your graphics driver</li>
+          </ul>
+          <button id="btn-webgl-reload" class="primary-btn webgl-reload-btn" type="button">Reload Page</button>
+          <p class="webgl-error-caption">Gameplay is paused while graphics recover.</p>
+        </div>
+      </div>
     `;
 
     this.floorEl = root.querySelector('#hud-floor')!;
@@ -306,6 +327,9 @@ export class HudView {
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
+    this.webglErrorOverlayEl = root.querySelector('#webgl-error-overlay')!;
+    this.webglErrorTitleEl = root.querySelector('#webgl-error-title')!;
+    this.webglErrorDescEl = root.querySelector('#webgl-error-desc')!;
 
     const skillBar = root.querySelector('#skill-bar')!;
     for (const skillId of SKILL_ORDER) {
@@ -362,6 +386,32 @@ export class HudView {
       this.callbacks.onToggleHelp()
     );
     root.querySelector('#btn-restart')!.addEventListener('click', () => this.callbacks.onRestart());
+    root.querySelector('#btn-webgl-reload')!.addEventListener('click', () => {
+      if (this.callbacks.onReloadPage) {
+        this.callbacks.onReloadPage();
+      } else {
+        window.location.reload();
+      }
+    });
+  }
+
+  public setWebGLStatus(status: WebGLStatus): void {
+    if (status === 'ready') {
+      this.webglErrorOverlayEl.classList.add('hidden');
+      return;
+    }
+
+    if (status === 'context_lost') {
+      this.webglErrorTitleEl.textContent = '3D GRAPHICS CONTEXT LOST';
+      this.webglErrorDescEl.textContent =
+        'The GPU graphics context was interrupted while rendering the dungeon. Waiting for your browser to restore WebGL, or reload the page to recover.';
+    } else {
+      this.webglErrorTitleEl.textContent = '3D GRAPHICS UNAVAILABLE';
+      this.webglErrorDescEl.textContent =
+        'Ashen Path requires WebGL to render the dungeon. Your browser could not start 3D graphics or lost the GPU connection.';
+    }
+
+    this.webglErrorOverlayEl.classList.remove('hidden');
   }
 
   public setMuted(muted: boolean): void {
