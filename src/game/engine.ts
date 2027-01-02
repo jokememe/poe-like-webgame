@@ -39,7 +39,6 @@ import type {
   GameState,
   GroundDecalKind,
   Item,
-  Particle,
   SkillId,
   SoundEvent,
   SupportGemItem,
@@ -78,8 +77,6 @@ export function addGroundDecal(
     x,
     y,
     radius,
-    rotation: Math.random() * Math.PI * 2,
-    seed: Math.floor(Math.random() * 10000),
     elapsed: 0,
     duration,
   });
@@ -870,8 +867,7 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       Math.PI * 0.75,
       10,
       '#f7dfa4',
-      150,
-      'spark'
+      150
     );
     return true;
   }
@@ -923,8 +919,7 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       0.9,
       8 + count * 2,
       '#ffa24d',
-      130,
-      'spark'
+      130
     );
     return true;
   }
@@ -1836,8 +1831,7 @@ export function damageEnemy(
     1.1,
     isCrit ? 12 : 6,
     isCrit ? '#ffd95e' : '#b82a30',
-    isCrit ? 185 : 135,
-    isCrit ? 'spark' : 'circle'
+    isCrit ? 185 : 135
   );
   if (Math.random() < (isCrit ? 0.85 : 0.4)) {
     addGroundDecal(state, 'blood', enemy.x + nx * 8, enemy.y + ny * 8, isCrit ? 18 : 13, 15);
@@ -2077,7 +2071,7 @@ function spawnParticles(
   count: number,
   color: string,
   speed: number,
-  shape: Particle['shape'] = 'circle'
+  shape: 'circle' | 'spark' | 'shard' | 'smoke' = 'circle'
 ): void {
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
@@ -2091,7 +2085,6 @@ function spawnParticles(
       elapsed: 0,
       duration: shape === 'smoke' ? 0.45 + Math.random() * 0.35 : 0.24 + Math.random() * 0.28,
       color,
-      shape,
       drag: shape === 'smoke' ? 2.2 : 4.6,
     });
   }
@@ -2105,8 +2098,7 @@ function spawnDirectionalParticles(
   spread: number,
   count: number,
   color: string,
-  speed: number,
-  shape: Particle['shape'] = 'spark'
+  speed: number
 ): void {
   for (let i = 0; i < count; i++) {
     const angle = baseAngle + (Math.random() - 0.5) * spread;
@@ -2120,7 +2112,6 @@ function spawnDirectionalParticles(
       elapsed: 0,
       duration: 0.2 + Math.random() * 0.24,
       color,
-      shape,
       drag: 5.2,
     });
   }

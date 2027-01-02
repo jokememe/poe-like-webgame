@@ -250,8 +250,6 @@ export interface GroundDecal {
   x: number;
   y: number;
   radius: number;
-  rotation: number;
-  seed: number;
   elapsed: number;
   duration: number;
 }
@@ -293,7 +291,6 @@ export interface Particle {
   elapsed: number;
   duration: number;
   color: string;
-  shape?: 'circle' | 'spark' | 'shard' | 'smoke';
   drag?: number;
 }
 
