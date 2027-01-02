@@ -1,27 +1,19 @@
-import {
-  SKILLS,
-  calculateEnemyDamage,
-  calculateSkillDamage,
-} from './combat';
+import { calculateEnemyDamage, calculateSkillDamage, SKILLS } from './combat';
 import { generateDungeon, updateFogOfWar } from './dungeon';
 import {
   computeEffectiveSkill,
   createEmptySkillLinks,
   createStarterSupportGems,
   rollRandomSupportGem,
-  socketSupportGem,
   SUPPORT_GEMS,
+  socketSupportGem,
   unsocketSupportGem,
 } from './gems';
+import { createStarterWeapon, generateBossLootItem, generateLootItem } from './loot';
 import {
-  createStarterWeapon,
-  generateBossLootItem,
-  generateLootItem,
-} from './loot';
-import {
+  allocatePassiveNode,
   ORIGIN_NODE_ID,
   PASSIVE_TREE_NODES,
-  allocatePassiveNode,
   refundPassiveNode,
 } from './passiveTree';
 import { computeCharacterStats, xpRequiredForLevel } from './stats';
@@ -223,7 +215,7 @@ export function createInitialGameState(seed?: number): GameState {
 }
 
 export function descendToNextFloor(state: GameState, seed?: number): boolean {
-  if (!state.portal || !state.portal.active) return false;
+  if (!state.portal?.active) return false;
 
   const nextFloor = state.floor + 1;
   const generated = generateDungeon(nextFloor, seed);
@@ -317,12 +309,7 @@ function pickEnemyKindForDepth(floor: number, depth: number, isElite: boolean): 
   return 'brute';
 }
 
-export function spawnBoss(
-  state: GameState,
-  x: number,
-  y: number,
-  roomId?: number
-): Enemy {
+export function spawnBoss(state: GameState, x: number, y: number, roomId?: number): Enemy {
   const floorScale = 1 + (state.floor - 1) * 0.45;
   const maxLife = Math.round(520 * floorScale);
   const boss: Enemy = {
@@ -575,7 +562,7 @@ export function interactNearbyWorldObject(state: GameState): boolean {
   const { player } = state;
 
   // 1. Descent Portal
-  if (state.portal && state.portal.active) {
+  if (state.portal?.active) {
     if (Math.hypot(state.portal.x - player.x, state.portal.y - player.y) <= 82) {
       return descendToNextFloor(state);
     }
@@ -609,7 +596,14 @@ export function activateShrine(state: GameState, shrine: DungeonShrine): boolean
     player.mana = player.stats.maxMana;
     player.lifeFlask.charges = player.lifeFlask.maxCharges;
     player.manaFlask.charges = player.manaFlask.maxCharges;
-    addFloatingText(state, shrine.x, shrine.y - 34, 'Shrine of Replenishment — Full Restore!', '#62e088', 1.15);
+    addFloatingText(
+      state,
+      shrine.x,
+      shrine.y - 34,
+      'Shrine of Replenishment — Full Restore!',
+      '#62e088',
+      1.15
+    );
   } else {
     const duration = 22;
     const existing = player.activeBuffs.find((b) => b.kind === shrine.kind);
@@ -644,7 +638,8 @@ export function activateShrine(state: GameState, shrine: DungeonShrine): boolean
     radius: 110,
     elapsed: 0,
     duration: 0.7,
-    color: shrine.kind === 'frenzy' ? '#6ad8ff' : shrine.kind === 'brutality' ? '#ff7b3b' : '#62e088',
+    color:
+      shrine.kind === 'frenzy' ? '#6ad8ff' : shrine.kind === 'brutality' ? '#ff7b3b' : '#62e088',
   });
   spawnParticles(state, shrine.x, shrine.y, 24, '#ffd76a', 175, 'spark');
   return true;
@@ -665,7 +660,7 @@ export function openChest(state: GameState, chest: DungeonChest): boolean {
       wave: state.floor + 1,
       itemLevel: state.floor + 1,
     });
-    const angle = (i * 2.2) + Math.random();
+    const angle = i * 2.2 + Math.random();
     dropItemAt(state, item, chest.x + Math.cos(angle) * 32, chest.y + Math.sin(angle) * 32);
   }
 
@@ -846,7 +841,13 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
         const enemyAngle = Math.atan2(dy, dx);
         const diff = Math.abs(normalizeAngle(enemyAngle - angle));
         if (diff <= halfArc || dist < player.radius + enemy.radius + 14) {
-          const roll = calculateSkillDamage(player.stats, skill, enemy.armor, Math.random, dmgOverrides);
+          const roll = calculateSkillDamage(
+            player.stats,
+            skill,
+            enemy.armor,
+            Math.random,
+            dmgOverrides
+          );
           damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 1.15);
           hitAny = true;
         }
@@ -958,7 +959,13 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       const dy = enemy.y - player.y;
       const dist = Math.hypot(dx, dy);
       if (dist <= eff.radius + enemy.radius) {
-        const roll = calculateSkillDamage(player.stats, skill, enemy.armor, Math.random, dmgOverrides);
+        const roll = calculateSkillDamage(
+          player.stats,
+          skill,
+          enemy.armor,
+          Math.random,
+          dmgOverrides
+        );
         enemy.chillTimer = Math.max(enemy.chillTimer, 2.8);
         damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 0.9);
       }
@@ -1020,7 +1027,13 @@ export function castSkill(state: GameState, skillId: SkillId, targetWorld: Vec2)
       const dx = enemy.x - player.x;
       const dy = enemy.y - player.y;
       if (Math.hypot(dx, dy) <= eff.radius + enemy.radius) {
-        const roll = calculateSkillDamage(player.stats, skill, enemy.armor, Math.random, dmgOverrides);
+        const roll = calculateSkillDamage(
+          player.stats,
+          skill,
+          enemy.armor,
+          Math.random,
+          dmgOverrides
+        );
         damageEnemy(state, enemy, roll.amount, roll.isCrit, dx, dy, 1.0);
       }
     }
@@ -1135,7 +1148,12 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
     const len = Math.hypot(dirX, dirY);
     dirX /= len;
     dirY /= len;
-  } else if (input.mouseLeftHeld && !input.shiftHeld && !state.hoveredLootId && !state.hoveredGemId) {
+  } else if (
+    input.mouseLeftHeld &&
+    !input.shiftHeld &&
+    !state.hoveredLootId &&
+    !state.hoveredGemId
+  ) {
     const dx = input.cursorWorld.x - player.x;
     const dy = input.cursorWorld.y - player.y;
     const dist = Math.hypot(dx, dy);
@@ -1217,7 +1235,11 @@ function updatePlayer(state: GameState, dt: number, input: InputState): void {
   player.facing = Math.atan2(input.cursorWorld.y - player.y, input.cursorWorld.x - player.x);
 
   const fbEff = getEffectiveSkill(state, 'fireball');
-  if (input.mouseRightHeld && player.skillCooldowns.fireball <= 0 && player.mana >= fbEff.manaCost) {
+  if (
+    input.mouseRightHeld &&
+    player.skillCooldowns.fireball <= 0 &&
+    player.mana >= fbEff.manaCost
+  ) {
     castSkill(state, 'fireball', input.cursorWorld);
   }
   if (input.mouseLeftHeld && input.shiftHeld && player.skillCooldowns.cleave <= 0) {
@@ -1800,7 +1822,13 @@ export function damageEnemy(
   const dist = Math.hypot(dirX, dirY) || 1;
   const nx = dirX / dist;
   const ny = dirY / dist;
-  const weightResist = enemy.isBoss ? 0.15 : enemy.kind === 'brute' ? 0.45 : enemy.isElite ? 0.7 : 1.0;
+  const weightResist = enemy.isBoss
+    ? 0.15
+    : enemy.kind === 'brute'
+      ? 0.45
+      : enemy.isElite
+        ? 0.7
+        : 1.0;
   const critBoost = isCrit ? 1.35 : 1.0;
   const impulse = 240 * weightResist * critBoost * knockbackScale;
   enemy.knockbackVx += nx * impulse;
@@ -1876,7 +1904,13 @@ function killEnemy(state: GameState, enemy: Enemy): void {
     radius: enemy.radius * (enemy.isBoss ? 2.6 : 1.9),
     elapsed: 0,
     duration: enemy.isBoss ? 0.65 : 0.36,
-    color: enemy.isBoss ? '#ff6a28' : enemy.isElite ? '#ffd15c' : enemy.kind === 'archer' ? '#b88ae6' : '#a8262e',
+    color: enemy.isBoss
+      ? '#ff6a28'
+      : enemy.isElite
+        ? '#ffd15c'
+        : enemy.kind === 'archer'
+          ? '#b88ae6'
+          : '#a8262e',
   });
   addGroundDecal(state, 'blood', enemy.x, enemy.y, enemy.radius * 1.25, 18);
   spawnParticles(
@@ -1997,7 +2031,14 @@ function grantXp(state: GameState, amount: number, x: number, y: number): void {
       duration: 0.9,
       color: '#ffd65c',
     });
-    addFloatingText(state, player.x, player.y - 44, `LEVEL ${player.level}! (+1 Passive Point)`, '#ffe073', 1.25);
+    addFloatingText(
+      state,
+      player.x,
+      player.y - 44,
+      `LEVEL ${player.level}! (+1 Passive Point)`,
+      '#ffe073',
+      1.25
+    );
     spawnParticles(state, player.x, player.y, 26, '#ffd65c', 200, 'spark');
   }
 }
@@ -2021,7 +2062,7 @@ function damagePlayer(state: GameState, rawEnemyDamage: number, attacker?: Enemy
   );
   spawnParticles(state, player.x, player.y, 8, '#d9303e', 120);
 
-  if (attacker && attacker.eliteModifiers.includes('vampiric')) {
+  if (attacker?.eliteModifiers.includes('vampiric')) {
     attacker.life = Math.min(attacker.maxLife, attacker.life + Math.round(roll.amount * 0.6));
   }
 

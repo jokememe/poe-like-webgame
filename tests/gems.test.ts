@@ -59,8 +59,9 @@ describe('PoE-Style Skill & Support Gem Linking System', () => {
 
   it('spawns 3 fanned Fireball projectiles when LMP is linked in live gameplay', () => {
     const state = createInitialGameState(12345);
-    const lmpGem = state.player.supportGems.find((g) => g.kind === 'lmp')!;
+    const lmpGem = state.player.supportGems.find((g) => g.kind === 'lmp');
     expect(lmpGem).toBeDefined();
+    if (!lmpGem) throw new Error('Expected LMP support gem to exist');
 
     // Socket LMP into Fireball socket 0
     const res = socketGemInSkill(state, 'fireball', 0, lmpGem.id);

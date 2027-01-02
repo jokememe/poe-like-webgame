@@ -44,7 +44,8 @@ export const SKILLS: Record<SkillId, SkillDefinition> = {
     id: 'flameDash',
     name: 'Flame Dash',
     hotkey: 'Space / R',
-    description: 'Blink swiftly toward the cursor, leaving scorching embers and brief invulnerability.',
+    description:
+      'Blink swiftly toward the cursor, leaving scorching embers and brief invulnerability.',
     manaCost: 10,
     cooldown: 2.6,
     damageType: 'spell',
@@ -88,13 +89,14 @@ export function calculateSkillDamage(
   overrides?: SkillDamageOverrides
 ): DamageRollResult {
   const baseStat =
-    skill.damageType === 'attack'
-      ? attackerStats.attackDamage
-      : attackerStats.spellDamage;
+    skill.damageType === 'attack' ? attackerStats.attackDamage : attackerStats.spellDamage;
 
   // Natural +/- 10% damage variance
   const variance = 0.9 + rng() * 0.2;
-  const effCritChance = Math.min(0.95, attackerStats.critChance + (overrides?.bonusCritChance ?? 0));
+  const effCritChance = Math.min(
+    0.95,
+    attackerStats.critChance + (overrides?.bonusCritChance ?? 0)
+  );
   const effCritMult = attackerStats.critMultiplier + (overrides?.bonusCritMultiplier ?? 0);
   const effDamageMult = overrides?.damageMultiplier ?? skill.damageMultiplier;
 

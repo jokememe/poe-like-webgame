@@ -9,6 +9,7 @@ import {
   drainSoundEvents,
   dropInventoryItem,
   equipItemFromInventory,
+  type InputState,
   interactNearbyWorldObject,
   openChest,
   pickupGroundGem,
@@ -20,15 +21,10 @@ import {
   unsocketGemFromSkill,
   updateGameState,
   useFlask,
-  type InputState,
 } from './game/engine';
 import { SUPPORT_GEMS } from './game/gems';
 import type { GameState, SkillId } from './game/types';
-import {
-  ThreeRenderer,
-  findGemAtScreenPos,
-  findLootAtScreenPos,
-} from './render/threeRenderer';
+import { findGemAtScreenPos, findLootAtScreenPos, ThreeRenderer } from './render/threeRenderer';
 import { GemPanel } from './ui/gemPanel';
 import { HudView } from './ui/hud';
 import { InventoryPanel } from './ui/inventoryPanel';
@@ -219,9 +215,7 @@ window.addEventListener('resize', () => renderer.resize());
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
-  if (
-    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)
-  ) {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)) {
     e.preventDefault();
   }
 
@@ -360,7 +354,7 @@ canvas.addEventListener('mousedown', (e) => {
     }
 
     // 3. Check clickable Portal / Shrines / Chests
-    if (state.portal && state.portal.active) {
+    if (state.portal?.active) {
       if (Math.hypot(state.portal.x - cursorWorld.x, state.portal.y - cursorWorld.y) <= 52) {
         const dist = Math.hypot(state.portal.x - state.player.x, state.portal.y - state.player.y);
         if (dist <= 95) {
@@ -481,7 +475,7 @@ function buildInputState(): InputState {
   if (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown')) screenY += 1;
 
   // Project WASD/Arrow keys into the 45° isometric camera ground plane
-  const invSqrt2 = 0.70710678;
+  const invSqrt2 = Math.SQRT1_2;
   const moveX = (screenX + screenY) * invSqrt2;
   const moveY = (-screenX + screenY) * invSqrt2;
 

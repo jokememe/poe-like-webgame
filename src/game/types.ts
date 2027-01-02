@@ -94,13 +94,7 @@ export interface SkillDefinition {
   tags?: SkillTag[];
 }
 
-export type SupportGemKind =
-  | 'lmp'
-  | 'incAoe'
-  | 'chain'
-  | 'spellEcho'
-  | 'incCrit'
-  | 'brutality';
+export type SupportGemKind = 'lmp' | 'incAoe' | 'chain' | 'spellEcho' | 'incCrit' | 'brutality';
 
 export type GemColor = 'red' | 'green' | 'blue';
 

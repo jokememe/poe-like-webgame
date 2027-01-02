@@ -3,8 +3,8 @@ import {
   createInitialGameState,
   damageEnemy,
   descendToNextFloor,
-  updateGameState,
   type InputState,
+  updateGameState,
 } from '../src/game/engine';
 
 function idleInput(x: number, y: number): InputState {
@@ -21,8 +21,9 @@ function idleInput(x: number, y: number): InputState {
 describe('Telegraphed Dungeon Boss Fight & Floor Descent', () => {
   it('awakens Boss on approach, creates telegraphs that detonate, and transitions to Phase 2 below 50% HP', () => {
     const state = createInitialGameState(777);
-    const boss = state.enemies.find((e) => e.isBoss)!;
+    const boss = state.enemies.find((e) => e.isBoss);
     expect(boss).toBeDefined();
+    if (!boss) throw new Error('Expected boss enemy to exist');
     expect(boss.bossPhase).toBe(1);
     expect(boss.bossAwakened).toBe(false);
 
@@ -67,7 +68,8 @@ describe('Telegraphed Dungeon Boss Fight & Floor Descent', () => {
 
   it('drops guaranteed Boss loot + Support Gem and spawns Descent Portal to Floor 2 on Boss kill', () => {
     const state = createInitialGameState(888);
-    const boss = state.enemies.find((e) => e.isBoss)!;
+    const boss = state.enemies.find((e) => e.isBoss);
+    if (!boss) throw new Error('Expected boss enemy to exist');
     expect(state.portal).toBeNull();
 
     damageEnemy(state, boss, boss.maxLife + 500, true, 1, 0);

@@ -38,10 +38,6 @@ body,
   cursor: crosshair;
 }
 
-.hidden {
-  display: none !important;
-}
-
 /* === HUD TOP === */
 .hud-top-left {
   position: fixed;
@@ -116,7 +112,7 @@ body,
 }
 
 .rarity-rare-text {
-  color: var(--rarity-rare) !important;
+  color: var(--rarity-rare);
 }
 
 .target-mods {
@@ -177,7 +173,11 @@ body,
   box-shadow:
     inset 0 1px 0 rgba(255, 224, 150, 0.16),
     0 4px 12px rgba(0, 0, 0, 0.68);
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    transform 0.1s ease,
+    box-shadow 0.15s ease;
 }
 
 .hud-nav-btn:hover {
@@ -275,8 +275,12 @@ body,
   gap: 14px;
   padding: 8px 16px 8px;
   border-radius: 14px 14px 10px 10px;
-  background:
-    linear-gradient(180deg, rgba(28, 22, 36, 0.94) 0%, rgba(13, 10, 19, 0.97) 58%, rgba(8, 6, 12, 0.98) 100%);
+  background: linear-gradient(
+    180deg,
+    rgba(28, 22, 36, 0.94) 0%,
+    rgba(13, 10, 19, 0.97) 58%,
+    rgba(8, 6, 12, 0.98) 100%
+  );
   border: 1.5px solid #6e5738;
   box-shadow:
     inset 0 1px 0 rgba(242, 212, 138, 0.24),
@@ -323,7 +327,8 @@ body,
 }
 
 @keyframes lowLifePulse {
-  0%, 100% {
+  0%,
+  100% {
     filter: drop-shadow(0 0 8px rgba(235, 38, 56, 0.45));
   }
   50% {
@@ -405,7 +410,8 @@ body,
 }
 
 @keyframes globeSlosh {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateX(-8%) rotate(-1.8deg);
   }
   50% {
@@ -496,7 +502,9 @@ body,
   justify-content: center;
   font-size: 12px;
   font-weight: 700;
-  text-shadow: 0 1px 4px #000, 0 0 8px #000;
+  text-shadow:
+    0 1px 4px #000,
+    0 0 8px #000;
 }
 
 .globe-label {
@@ -546,8 +554,13 @@ body,
   align-items: center;
   justify-content: center;
   gap: 2px;
-  box-shadow: inset 0 1px 0 rgba(255, 224, 150, 0.14), 0 3px 8px rgba(0, 0, 0, 0.65);
-  transition: border-color 0.15s ease, transform 0.1s ease, filter 0.15s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 150, 0.14),
+    0 3px 8px rgba(0, 0, 0, 0.65);
+  transition:
+    border-color 0.15s ease,
+    transform 0.1s ease,
+    filter 0.15s ease;
 }
 
 .flask-btn:active {
@@ -628,7 +641,11 @@ body,
     inset 0 1px 0 rgba(255, 224, 150, 0.18),
     inset 0 0 12px rgba(0, 0, 0, 0.65),
     0 4px 10px rgba(0, 0, 0, 0.72);
-  transition: border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    transform 0.1s ease,
+    box-shadow 0.15s ease,
+    filter 0.15s ease;
 }
 
 .skill-slot:hover {
@@ -649,10 +666,6 @@ body,
   border-color: #364e7a;
 }
 
-.skill-slot.insufficient-mana .skill-mana {
-  color: #ff6b72;
-}
-
 .skill-icon {
   font-size: 24px;
 }
@@ -667,6 +680,10 @@ body,
   color: #7cc0ff;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px #000;
+}
+
+.skill-slot.insufficient-mana .skill-mana {
+  color: #ff6b72;
 }
 
 .slot-key {
@@ -703,7 +720,9 @@ body,
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #ffffff;
-  text-shadow: 0 1px 5px #000, 0 0 8px #000;
+  text-shadow:
+    0 1px 5px #000,
+    0 0 8px #000;
   pointer-events: none;
 }
 
@@ -798,12 +817,10 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.equip-slot:not(.empty):hover {
-  transform: translateY(-1px);
-  filter: brightness(1.12);
+  transition:
+    transform 0.12s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .inv-cell {
@@ -819,12 +836,10 @@ body,
   justify-content: center;
   gap: 2px;
   overflow: hidden;
-  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.inv-cell:not(.empty):hover {
-  transform: translateY(-1px);
-  filter: brightness(1.14);
+  transition:
+    transform 0.12s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .panel-header {
@@ -900,6 +915,11 @@ body,
   cursor: default;
 }
 
+.equip-slot:not(.empty):hover {
+  transform: translateY(-1px);
+  filter: brightness(1.12);
+}
+
 .equip-slot-label {
   font-size: 10px;
   color: var(--text-dim);
@@ -971,6 +991,11 @@ body,
   cursor: default;
 }
 
+.inv-cell:not(.empty):hover {
+  transform: translateY(-1px);
+  filter: brightness(1.14);
+}
+
 .inv-icon {
   display: flex;
   align-items: center;
@@ -996,13 +1021,13 @@ body,
 }
 
 .rarity-border-normal {
-  border-color: #827d73 !important;
+  border-color: #827d73;
 }
 .rarity-border-magic {
-  border-color: #558ee8 !important;
+  border-color: #558ee8;
 }
 .rarity-border-rare {
-  border-color: #e6b84c !important;
+  border-color: #e6b84c;
 }
 
 .rarity-glow-normal {
@@ -1016,13 +1041,13 @@ body,
 }
 
 .rarity-text-normal {
-  color: var(--rarity-normal) !important;
+  color: var(--rarity-normal);
 }
 .rarity-text-magic {
-  color: var(--rarity-magic) !important;
+  color: var(--rarity-magic);
 }
 .rarity-text-rare {
-  color: var(--rarity-rare) !important;
+  color: var(--rarity-rare);
 }
 
 /* === PASSIVE SKILL TREE MODAL === */
@@ -1364,13 +1389,15 @@ body,
 
 /* === UNIQUE RARITY === */
 .rarity-border-unique {
-  border-color: #e87830 !important;
+  border-color: #e87830;
 }
 .rarity-glow-unique {
-  box-shadow: 0 0 12px rgba(232, 120, 48, 0.35), inset 0 0 8px rgba(232, 120, 48, 0.18);
+  box-shadow:
+    0 0 12px rgba(232, 120, 48, 0.35),
+    inset 0 0 8px rgba(232, 120, 48, 0.18);
 }
 .rarity-text-unique {
-  color: #ff9c54 !important;
+  color: #ff9c54;
 }
 .arpg-tooltip.tooltip-unique {
   border-color: #e87830;
@@ -1535,7 +1562,9 @@ body,
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #fff6ec;
-  text-shadow: 0 1px 3px #000, 0 0 6px #000;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 6px #000;
 }
 
 /* === SKILL BAR LINKED GEM PIPS === */
@@ -1567,8 +1596,8 @@ body,
   color: #ff5858;
 }
 .gem-badge {
-  background: #2b6cb0 !important;
-  color: #e6f4ff !important;
+  background: #2b6cb0;
+  color: #e6f4ff;
 }
 
 /* === SKILL & SUPPORT GEMS PANEL === */
@@ -1652,7 +1681,9 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.1s ease, border-color 0.15s ease;
+  transition:
+    transform 0.1s ease,
+    border-color 0.15s ease;
 }
 .gem-socket:hover {
   transform: scale(1.08);
@@ -1795,4 +1826,8 @@ body,
 }
 #minimap-canvas {
   display: block;
+}
+
+.hidden {
+  display: none;
 }

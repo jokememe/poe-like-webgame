@@ -404,7 +404,8 @@ export class SoundEngine {
       osc.frequency.setValueAtTime(freq, t0);
 
       const gain = ctx.createGain();
-      const peak = rarity === 'unique' ? 0.14 : rarity === 'rare' ? 0.11 : rarity === 'magic' ? 0.08 : 0.055;
+      const peak =
+        rarity === 'unique' ? 0.14 : rarity === 'rare' ? 0.11 : rarity === 'magic' ? 0.08 : 0.055;
       const dur = rarity === 'unique' ? 0.6 : rarity === 'rare' ? 0.45 : 0.24;
       gain.gain.setValueAtTime(0.001, t0);
       gain.gain.linearRampToValueAtTime(peak, t0 + 0.01);

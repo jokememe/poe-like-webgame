@@ -42,7 +42,11 @@ export class CanvasRenderer {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  public screenToWorld(screenX: number, screenY: number, state: GameState): { x: number; y: number } {
+  public screenToWorld(
+    screenX: number,
+    screenY: number,
+    state: GameState
+  ): { x: number; y: number } {
     return {
       x: screenX - this.width / 2 + state.camera.x,
       y: screenY - this.height / 2 + state.camera.y,
@@ -163,10 +167,8 @@ export class CanvasRenderer {
     ctx.fillStyle = '#060509';
     ctx.fillRect(0, 0, this.width, this.height);
 
-    const shakeX =
-      state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
-    const shakeY =
-      state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
+    const shakeX = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
+    const shakeY = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2 : 0;
 
     const camOffsetX = Math.round(this.width / 2 - state.camera.x + shakeX);
     const camOffsetY = Math.round(this.height / 2 - state.camera.y + shakeY);
@@ -362,7 +364,7 @@ export class CanvasRenderer {
       ctx.strokeStyle = `rgba(182, 240, 255, ${alpha * 0.34})`;
       ctx.lineWidth = 1.2;
       for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3 + ((decal.seed % 10) * 0.05);
+        const a = (i * Math.PI) / 3 + (decal.seed % 10) * 0.05;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(Math.cos(a) * decal.radius * 0.78, Math.sin(a) * decal.radius * 0.78);
@@ -504,8 +506,7 @@ export class CanvasRenderer {
     const ctx = this.ctx;
     for (const b of state.world.braziers) {
       const flicker =
-        Math.sin(state.time * 8.5 + b.phase) * 0.1 +
-        Math.cos(state.time * 14.3 + b.phase) * 0.06;
+        Math.sin(state.time * 8.5 + b.phase) * 0.1 + Math.cos(state.time * 14.3 + b.phase) * 0.06;
       const glowRadius = 155 + flicker * 55;
 
       // Warm layered firelight pool on crypt floor
@@ -707,7 +708,7 @@ export class CanvasRenderer {
       const alpha = Math.max(0, 1 - t);
 
       if (fx.kind === 'frostNova') {
-        const r = fx.radius * (0.2 + Math.pow(t, 0.72) * 0.8);
+        const r = fx.radius * (0.2 + t ** 0.72 * 0.8);
         ctx.save();
         ctx.translate(fx.x, fx.y);
 
@@ -808,7 +809,7 @@ export class CanvasRenderer {
 
         ctx.restore();
       } else if (fx.kind === 'explosion') {
-        const r = fx.radius * (0.28 + Math.pow(t, 0.7) * 0.72);
+        const r = fx.radius * (0.28 + t ** 0.7 * 0.72);
         const grad = ctx.createRadialGradient(fx.x, fx.y, 4, fx.x, fx.y, r);
         grad.addColorStop(0, `rgba(255, 250, 210, ${alpha * 0.95})`);
         grad.addColorStop(0.4, `rgba(255, 128, 36, ${alpha * 0.72})`);
@@ -1002,7 +1003,7 @@ export class CanvasRenderer {
       const textW = ctx.measureText(label).width;
       const boxW = textW + 22;
       const boxH = 23;
-      let boxX = sx - boxW / 2;
+      const boxX = sx - boxW / 2;
       let boxY = sy - boxH / 2;
 
       for (let guard = 0; guard < 8; guard++) {

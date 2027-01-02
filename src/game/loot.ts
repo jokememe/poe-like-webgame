@@ -1,12 +1,5 @@
 import { formatModifierText } from './stats';
-import type {
-  EquipmentSlot,
-  Item,
-  ItemAffix,
-  ItemRarity,
-  ModifierType,
-  StatKey,
-} from './types';
+import type { EquipmentSlot, Item, ItemAffix, ItemRarity, ModifierType, StatKey } from './types';
 
 interface AffixTemplate {
   id: string;
@@ -418,14 +411,11 @@ export function createStarterWeapon(): Item {
 const UNIQUE_BOSS_NAMES: Record<EquipmentSlot, string[]> = {
   weapon: ["Malakor's Ashen Greatsword", 'Cinderbrand, Bane of Crypts', 'Soulreaver Edge'],
   armor: ['Shroud of the Ashen Warden', 'Obsidian Dreadplate'],
-  ring: ['Signet of Eternal Embers', 'Malakor\'s Blood Coil'],
+  ring: ['Signet of Eternal Embers', "Malakor's Blood Coil"],
   amulet: ['Heart of the Undying Crypt', 'Ashen Eye Talisman'],
 };
 
-export function generateBossLootItem(
-  floor: number,
-  rng: () => number = Math.random
-): Item {
+export function generateBossLootItem(floor: number, rng: () => number = Math.random): Item {
   const slot = pickOne(ALL_SLOTS, rng);
   const isUnique = rng() < 0.65;
   const item = generateLootItem({

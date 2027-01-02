@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ORIGIN_NODE_ID,
-  PASSIVE_TREE_NODES,
   allocatePassiveNode,
   canAllocateNode,
   canRefundNode,
   isSubgraphConnected,
+  ORIGIN_NODE_ID,
+  PASSIVE_TREE_NODES,
   refundPassiveNode,
 } from '../src/game/passiveTree';
 
@@ -17,7 +17,7 @@ describe('Passive Skill Tree Graph & Allocation Rules', () => {
         const nb = byId.get(nbId);
         expect(nb, `Missing neighbor ${nbId} on ${node.id}`).toBeDefined();
         expect(
-          nb!.neighbors.includes(node.id),
+          nb?.neighbors.includes(node.id),
           `Edge ${node.id} -> ${nbId} must be bidirectional`
         ).toBe(true);
       }

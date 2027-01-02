@@ -425,7 +425,8 @@ export function isSubgraphConnected(allocatedIds: readonly string[]): boolean {
   const queue: string[] = [ORIGIN_NODE_ID];
 
   while (queue.length > 0) {
-    const currentId = queue.shift()!;
+    const currentId = queue.shift();
+    if (currentId === undefined) break;
     const current = NODE_MAP.get(currentId);
     if (!current) continue;
     for (const neighborId of current.neighbors) {

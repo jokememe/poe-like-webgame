@@ -66,21 +66,9 @@ export function circleIntersectsRect(
 /**
  * Resolves circle collision against map perimeter walls and all solid obstacles.
  */
-export function resolveWorldCollision(
-  pos: Vec2,
-  radius: number,
-  world: WorldMap
-): Vec2 {
-  let x = clamp(
-    pos.x,
-    world.wallThickness + radius,
-    world.width - world.wallThickness - radius
-  );
-  let y = clamp(
-    pos.y,
-    world.wallThickness + radius,
-    world.height - world.wallThickness - radius
-  );
+export function resolveWorldCollision(pos: Vec2, radius: number, world: WorldMap): Vec2 {
+  let x = clamp(pos.x, world.wallThickness + radius, world.width - world.wallThickness - radius);
+  let y = clamp(pos.y, world.wallThickness + radius, world.height - world.wallThickness - radius);
 
   for (const obs of world.obstacles) {
     const nearestX = clamp(x, obs.x, obs.x + obs.w);
@@ -110,16 +98,8 @@ export function resolveWorldCollision(
     }
   }
 
-  x = clamp(
-    x,
-    world.wallThickness + radius,
-    world.width - world.wallThickness - radius
-  );
-  y = clamp(
-    y,
-    world.wallThickness + radius,
-    world.height - world.wallThickness - radius
-  );
+  x = clamp(x, world.wallThickness + radius, world.width - world.wallThickness - radius);
+  y = clamp(y, world.wallThickness + radius, world.height - world.wallThickness - radius);
 
   return { x, y };
 }

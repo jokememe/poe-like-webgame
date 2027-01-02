@@ -1,10 +1,4 @@
-import type {
-  CharacterStats,
-  EquipmentMap,
-  PassiveNode,
-  StatKey,
-  StatModifier,
-} from './types';
+import type { CharacterStats, EquipmentMap, PassiveNode, StatKey, StatModifier } from './types';
 
 export const BASE_STATS: CharacterStats = {
   maxLife: 120,
@@ -20,7 +14,7 @@ export const BASE_STATS: CharacterStats = {
 };
 
 export function xpRequiredForLevel(level: number): number {
-  return Math.round(75 * Math.pow(level, 1.45));
+  return Math.round(75 * level ** 1.45);
 }
 
 export function getLevelBaseStats(level: number): CharacterStats {

@@ -30,7 +30,7 @@ const ROOM_NAMES: Record<DungeonRoomKind, string[]> = {
   hall: ['Guard Hall', 'Ossuary Nave', 'Crypt Barracks', 'Weeping Cloister', 'Ashen Gallery'],
   shrine: ['Sanctuary Alcove', 'Reliquary Chapel'],
   treasure: ['Sunken Vault', 'Gilded Crypt'],
-  boss: ['Warden\'s Sanctum'],
+  boss: ["Warden's Sanctum"],
 };
 
 const SHRINE_CATALOG: Array<{ kind: ShrineKind; name: string }> = [
@@ -104,7 +104,14 @@ export function generateDungeon(
   });
 
   // 5–6 intermediate rooms across remaining quadrants
-  const slots: Array<{ minX: number; maxX: number; minY: number; maxY: number; tw: number; th: number }> = [
+  const slots: Array<{
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    tw: number;
+    th: number;
+  }> = [
     { minX: 4, maxX: 8, minY: 13, maxY: 16, tw: 7, th: 7 }, // West Wing
     { minX: 5, maxX: 9, minY: 3, maxY: 5, tw: 7, th: 6 }, // NW Alcove
     { minX: 16, maxX: 20, minY: 23, maxY: 26, tw: 8, th: 7 }, // South Hall
@@ -118,10 +125,7 @@ export function generateDungeon(
     const ty = s.minY + Math.floor(rng() * Math.max(1, s.maxY - s.minY + 1));
     const overlaps = candidates.some(
       (c) =>
-        tx < c.tx + c.tw + 2 &&
-        tx + s.tw + 2 > c.tx &&
-        ty < c.ty + c.th + 2 &&
-        ty + s.th + 2 > c.ty
+        tx < c.tx + c.tw + 2 && tx + s.tw + 2 > c.tx && ty < c.ty + c.th + 2 && ty + s.th + 2 > c.ty
     );
     if (!overlaps) {
       candidates.push({ tx, ty, tw: s.tw, th: s.th });
@@ -222,7 +226,8 @@ export function generateDungeon(
   const queue: number[] = [0];
   rooms[0].depth = 0;
   while (queue.length > 0) {
-    const curr = queue.shift()!;
+    const curr = queue.shift();
+    if (curr === undefined) break;
     for (const next of rooms[curr].neighbors) {
       if (!visited.has(next)) {
         visited.add(next);
@@ -281,10 +286,38 @@ export function generateDungeon(
       const pOff = TILE_SIZE * 2.1;
       const pSize = 52;
       obstacles.push(
-        { id: duid('pillar'), x: room.cx - pOff - pSize / 2, y: room.cy - pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' },
-        { id: duid('pillar'), x: room.cx + pOff - pSize / 2, y: room.cy - pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' },
-        { id: duid('pillar'), x: room.cx - pOff - pSize / 2, y: room.cy + pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' },
-        { id: duid('pillar'), x: room.cx + pOff - pSize / 2, y: room.cy + pOff - pSize / 2, w: pSize, h: pSize, kind: 'pillar' }
+        {
+          id: duid('pillar'),
+          x: room.cx - pOff - pSize / 2,
+          y: room.cy - pOff - pSize / 2,
+          w: pSize,
+          h: pSize,
+          kind: 'pillar',
+        },
+        {
+          id: duid('pillar'),
+          x: room.cx + pOff - pSize / 2,
+          y: room.cy - pOff - pSize / 2,
+          w: pSize,
+          h: pSize,
+          kind: 'pillar',
+        },
+        {
+          id: duid('pillar'),
+          x: room.cx - pOff - pSize / 2,
+          y: room.cy + pOff - pSize / 2,
+          w: pSize,
+          h: pSize,
+          kind: 'pillar',
+        },
+        {
+          id: duid('pillar'),
+          x: room.cx + pOff - pSize / 2,
+          y: room.cy + pOff - pSize / 2,
+          w: pSize,
+          h: pSize,
+          kind: 'pillar',
+        }
       );
     } else if (room.kind === 'hall' && room.tw >= 8 && rng() < 0.65) {
       obstacles.push({

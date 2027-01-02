@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { SoundEngine } from '../src/audio/sfx';
 import {
-  MAX_GROUND_DECALS,
-  SKILL_BUFFER_WINDOW,
   addGroundDecal,
   castSkill,
   createInitialGameState,
   damageEnemy,
   drainSoundEvents,
+  type InputState,
+  MAX_GROUND_DECALS,
+  SKILL_BUFFER_WINDOW,
   triggerHitstop,
   updateGameState,
-  type InputState,
 } from '../src/game/engine';
 
 function idleInput(cursorX = 1200, cursorY = 800): InputState {

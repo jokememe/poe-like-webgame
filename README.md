@@ -48,11 +48,15 @@ npm install
 npm run dev
 ```
 
-## Testing & Production Build
+## Linting, Formatting, Testing & Production Build
 ```bash
+npm run lint
+npm run format:check
 npm test
 npm run build
 ```
+
+To automatically format files with Biome, run `npm run format`. Local commits also run Biome on staged files via Lefthook (`lefthook.yml`).
 
 ## Project Structure
 - `src/game/` — Modular pure simulation & domain logic (`types.ts`, `stats.ts`, `combat.ts`, `gems.ts`, `dungeon.ts`, `loot.ts`, `passiveTree.ts`, `world.ts`, `engine.ts`).

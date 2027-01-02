@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import {
-  generateDungeon,
-  getFogStateAtWorld,
-  updateFogOfWar,
-} from '../src/game/dungeon';
+import { generateDungeon, getFogStateAtWorld, updateFogOfWar } from '../src/game/dungeon';
 import { pointHitsObstacle, resolveWorldCollision } from '../src/game/world';
 
 describe('Procedural Multi-Room Dungeon & Fog of War', () => {
   it('generates 6-8 interconnected rooms with a walkable path from Entrance to Boss Chamber', () => {
     const gen = generateDungeon(1, 1337);
-    const dungeon = gen.world.dungeon!;
+    const dungeon = gen.world.dungeon;
     expect(dungeon).toBeDefined();
+    if (!dungeon) throw new Error('Expected dungeon to be defined');
     expect(dungeon.rooms.length).toBeGreaterThanOrEqual(6);
     expect(dungeon.rooms.length).toBeLessThanOrEqual(8);
 
@@ -35,7 +32,9 @@ describe('Procedural Multi-Room Dungeon & Fog of War', () => {
     let reachedBoss = false;
 
     while (queue.length > 0) {
-      const [cx, cy] = queue.shift()!;
+      const nextTile = queue.shift();
+      if (!nextTile) break;
+      const [cx, cy] = nextTile;
       if (cx === goalTx && cy === goalTy) {
         reachedBoss = true;
         break;
@@ -72,7 +71,8 @@ describe('Procedural Multi-Room Dungeon & Fog of War', () => {
     expect(pointHitsObstacle(gen.spawnPoint.x, gen.spawnPoint.y, 17, gen.world)).toBe(false);
 
     // Pushing from inside a wall obstacle resolves outside
-    const wall = gen.world.obstacles.find((o) => o.kind === 'wall')!;
+    const wall = gen.world.obstacles.find((o) => o.kind === 'wall');
+    if (!wall) throw new Error('Expected wall obstacle to exist');
     const resolved = resolveWorldCollision(
       { x: wall.x + wall.w / 2, y: wall.y + wall.h / 2 },
       16,

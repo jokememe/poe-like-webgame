@@ -51,11 +51,18 @@ export class GemPanel {
     `;
     root.appendChild(this.panelEl);
 
-    this.skillsListEl = this.panelEl.querySelector('#gem-skills-list')!;
-    this.stashGridEl = this.panelEl.querySelector('#gem-stash-grid')!;
-    this.statusEl = this.panelEl.querySelector('#gem-panel-status')!;
+    const skillsListEl = this.panelEl.querySelector<HTMLElement>('#gem-skills-list');
+    const stashGridEl = this.panelEl.querySelector<HTMLElement>('#gem-stash-grid');
+    const statusEl = this.panelEl.querySelector<HTMLElement>('#gem-panel-status');
+    const closeBtn = this.panelEl.querySelector<HTMLButtonElement>('#btn-close-gems');
+    if (!skillsListEl || !stashGridEl || !statusEl || !closeBtn) {
+      throw new Error('Missing required gem panel elements');
+    }
+    this.skillsListEl = skillsListEl;
+    this.stashGridEl = stashGridEl;
+    this.statusEl = statusEl;
 
-    this.panelEl.querySelector('#btn-close-gems')!.addEventListener('click', () => {
+    closeBtn.addEventListener('click', () => {
       this.callbacks.onClose();
     });
     this.panelEl.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -148,12 +155,13 @@ export class GemPanel {
         </div>
       `;
 
-      const socketsRow = card.querySelector('.gem-sockets-row')!;
+      const socketsRow = card.querySelector('.gem-sockets-row');
+      if (!socketsRow) continue;
       const linkedIds = player.skillLinks[skillId];
 
       for (let idx = 0; idx < SOCKETS_PER_SKILL; idx++) {
         const gemId = linkedIds[idx];
-        const linkedGem = gemId ? player.supportGems.find((g) => g.id === gemId) ?? null : null;
+        const linkedGem = gemId ? (player.supportGems.find((g) => g.id === gemId) ?? null) : null;
         const gemDef = linkedGem ? SUPPORT_GEMS[linkedGem.kind] : null;
 
         const socketBtn = document.createElement('button');
@@ -222,7 +230,9 @@ export class GemPanel {
           def,
           e.clientX,
           e.clientY,
-          loc ? `Linked to ${SKILLS[loc.skillId].name} · Click to move` : 'Click to select and socket'
+          loc
+            ? `Linked to ${SKILLS[loc.skillId].name} · Click to move`
+            : 'Click to select and socket'
         )
       );
       btn.addEventListener('mouseleave', () => this.tooltip.hide());

@@ -24,7 +24,8 @@ export const SUPPORT_GEMS: Record<SupportGemKind, SupportGemDefinition> = {
     name: 'Lesser Multiple Projectiles',
     shortName: 'LMP',
     color: 'green',
-    description: 'Supported projectile skills fire 2 additional projectiles in a fan (3 total). 22% less damage per projectile.',
+    description:
+      'Supported projectile skills fire 2 additional projectiles in a fan (3 total). 22% less damage per projectile.',
     manaMultiplier: 1.3,
     damageMultiplier: 0.78,
     extraProjectiles: 2,
@@ -104,11 +105,7 @@ export function createSupportGem(kind: SupportGemKind): SupportGemItem {
 }
 
 export function createStarterSupportGems(): SupportGemItem[] {
-  return [
-    createSupportGem('lmp'),
-    createSupportGem('incAoe'),
-    createSupportGem('incCrit'),
-  ];
+  return [createSupportGem('lmp'), createSupportGem('incAoe'), createSupportGem('incCrit')];
 }
 
 export function createEmptySkillLinks(): SkillLinks {
@@ -163,15 +160,23 @@ export function socketSupportGem(
     return { ok: false, reason: 'Gem not owned' };
   }
   if (!isSupportGemCompatible(skillId, gem.kind)) {
-    return { ok: false, reason: `${SUPPORT_GEMS[gem.kind].name} cannot support ${SKILLS[skillId].name}` };
+    return {
+      ok: false,
+      reason: `${SUPPORT_GEMS[gem.kind].name} cannot support ${SKILLS[skillId].name}`,
+    };
   }
 
   // Prevent socketing two copies of the exact same support gem kind into the same skill
   const existingKinds = links[skillId]
-    .map((id, idx) => (idx === socketIndex ? null : ownedGems.find((g) => g.id === id)?.kind ?? null))
+    .map((id, idx) =>
+      idx === socketIndex ? null : (ownedGems.find((g) => g.id === id)?.kind ?? null)
+    )
     .filter((k): k is SupportGemKind => k !== null);
   if (existingKinds.includes(gem.kind)) {
-    return { ok: false, reason: `${SUPPORT_GEMS[gem.kind].name} is already linked to ${SKILLS[skillId].name}` };
+    return {
+      ok: false,
+      reason: `${SUPPORT_GEMS[gem.kind].name} is already linked to ${SKILLS[skillId].name}`,
+    };
   }
 
   // Unsocket from any previous location first

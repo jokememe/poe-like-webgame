@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SKILLS,
   calculateArmorMitigation,
   calculateEnemyDamage,
   calculateSkillDamage,
+  SKILLS,
 } from '../src/game/combat';
 import { BASE_STATS } from '../src/game/stats';
 import type { CharacterStats } from '../src/game/types';

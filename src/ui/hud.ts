@@ -2,12 +2,7 @@ import { SKILL_ORDER, SKILLS } from '../game/combat';
 import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
 import type { GameState, SkillId } from '../game/types';
-import {
-  FLASK_SVG_ICONS,
-  GLOBE_FILIGREE_SVG,
-  HUD_SVG_ICONS,
-  SKILL_SVG_ICONS,
-} from './icons';
+import { FLASK_SVG_ICONS, GLOBE_FILIGREE_SVG, HUD_SVG_ICONS, SKILL_SVG_ICONS } from './icons';
 import type { TooltipController } from './tooltip';
 
 export interface HudCallbacks {
@@ -270,44 +265,53 @@ export class HudView {
       </div>
     `;
 
-    this.floorEl = root.querySelector('#hud-floor')!;
-    this.killsEl = root.querySelector('#hud-kills')!;
-    this.levelEl = root.querySelector('#hud-level')!;
-    this.buffsEl = root.querySelector('#hud-buffs')!;
-    this.waveBannerEl = root.querySelector('#hud-wave-banner')!;
-    this.bossBarEl = root.querySelector('#hud-boss-bar')!;
-    this.bossNameEl = root.querySelector('#hud-boss-name')!;
-    this.bossPhaseEl = root.querySelector('#hud-boss-phase')!;
-    this.bossTrailEl = root.querySelector('#hud-boss-trail')!;
-    this.bossFillEl = root.querySelector('#hud-boss-fill')!;
-    this.bossHpTextEl = root.querySelector('#hud-boss-hp-text')!;
-    this.targetBarEl = root.querySelector('#hud-target-bar')!;
-    this.targetNameEl = root.querySelector('#hud-target-name')!;
-    this.targetModsEl = root.querySelector('#hud-target-mods')!;
-    this.targetFillEl = root.querySelector('#hud-target-fill')!;
-    this.lifeGlobeWrapEl = root.querySelector('#life-globe-wrap')!;
-    this.lifeFillEl = root.querySelector('#life-globe-fill')!;
-    this.lifeTextEl = root.querySelector('#life-globe-text')!;
-    this.manaFillEl = root.querySelector('#mana-globe-fill')!;
-    this.manaTextEl = root.querySelector('#mana-globe-text')!;
-    this.xpFillEl = root.querySelector('#xp-bar-fill')!;
-    this.xpTextEl = root.querySelector('#xp-bar-text')!;
-    this.passiveBadgeEl = root.querySelector('#passive-points-badge')!;
-    this.gemBadgeEl = root.querySelector('#gem-count-badge')!;
-    this.lifeFlaskBtnEl = root.querySelector('#btn-life-flask')!;
-    this.manaFlaskBtnEl = root.querySelector('#btn-mana-flask')!;
-    this.lifeFlaskFillEl = root.querySelector('#life-flask-fill')!;
-    this.manaFlaskFillEl = root.querySelector('#mana-flask-fill')!;
-    this.lifeFlaskChargesEl = root.querySelector('#life-flask-charges')!;
-    this.manaFlaskChargesEl = root.querySelector('#mana-flask-charges')!;
-    this.muteBtnEl = root.querySelector('#btn-mute')!;
-    this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
-    this.muteLabelEl = root.querySelector('#mute-label')!;
-    this.deathOverlayEl = root.querySelector('#death-overlay')!;
-    this.deathSummaryEl = root.querySelector('#death-summary')!;
-    this.helpModalEl = root.querySelector('#help-modal')!;
+    const requireElement = <T extends HTMLElement = HTMLElement>(
+      parent: ParentNode,
+      selector: string
+    ): T => {
+      const el = parent.querySelector<T>(selector);
+      if (!el) throw new Error(`Missing required HUD element: ${selector}`);
+      return el;
+    };
 
-    const skillBar = root.querySelector('#skill-bar')!;
+    this.floorEl = requireElement(root, '#hud-floor');
+    this.killsEl = requireElement(root, '#hud-kills');
+    this.levelEl = requireElement(root, '#hud-level');
+    this.buffsEl = requireElement(root, '#hud-buffs');
+    this.waveBannerEl = requireElement(root, '#hud-wave-banner');
+    this.bossBarEl = requireElement(root, '#hud-boss-bar');
+    this.bossNameEl = requireElement(root, '#hud-boss-name');
+    this.bossPhaseEl = requireElement(root, '#hud-boss-phase');
+    this.bossTrailEl = requireElement(root, '#hud-boss-trail');
+    this.bossFillEl = requireElement(root, '#hud-boss-fill');
+    this.bossHpTextEl = requireElement(root, '#hud-boss-hp-text');
+    this.targetBarEl = requireElement(root, '#hud-target-bar');
+    this.targetNameEl = requireElement(root, '#hud-target-name');
+    this.targetModsEl = requireElement(root, '#hud-target-mods');
+    this.targetFillEl = requireElement(root, '#hud-target-fill');
+    this.lifeGlobeWrapEl = requireElement(root, '#life-globe-wrap');
+    this.lifeFillEl = requireElement(root, '#life-globe-fill');
+    this.lifeTextEl = requireElement(root, '#life-globe-text');
+    this.manaFillEl = requireElement(root, '#mana-globe-fill');
+    this.manaTextEl = requireElement(root, '#mana-globe-text');
+    this.xpFillEl = requireElement(root, '#xp-bar-fill');
+    this.xpTextEl = requireElement(root, '#xp-bar-text');
+    this.passiveBadgeEl = requireElement(root, '#passive-points-badge');
+    this.gemBadgeEl = requireElement(root, '#gem-count-badge');
+    this.lifeFlaskBtnEl = requireElement<HTMLButtonElement>(root, '#btn-life-flask');
+    this.manaFlaskBtnEl = requireElement<HTMLButtonElement>(root, '#btn-mana-flask');
+    this.lifeFlaskFillEl = requireElement(root, '#life-flask-fill');
+    this.manaFlaskFillEl = requireElement(root, '#mana-flask-fill');
+    this.lifeFlaskChargesEl = requireElement(root, '#life-flask-charges');
+    this.manaFlaskChargesEl = requireElement(root, '#mana-flask-charges');
+    this.muteBtnEl = requireElement<HTMLButtonElement>(root, '#btn-mute');
+    this.muteIconEl = requireElement(root, '#mute-icon-wrap');
+    this.muteLabelEl = requireElement(root, '#mute-label');
+    this.deathOverlayEl = requireElement(root, '#death-overlay');
+    this.deathSummaryEl = requireElement(root, '#death-summary');
+    this.helpModalEl = requireElement(root, '#help-modal');
+
+    const skillBar = requireElement(root, '#skill-bar');
     for (const skillId of SKILL_ORDER) {
       const def = SKILLS[skillId];
       const btn = document.createElement('button');
@@ -331,37 +335,37 @@ export class HudView {
 
       this.skillEls[skillId] = {
         btn,
-        manaEl: btn.querySelector('.skill-mana')!,
-        pipsEl: btn.querySelector('.skill-link-pips')!,
-        cdOverlay: btn.querySelector('.skill-cd-overlay')!,
-        cdText: btn.querySelector('.skill-cd-text')!,
+        manaEl: requireElement(btn, '.skill-mana'),
+        pipsEl: requireElement(btn, '.skill-link-pips'),
+        cdOverlay: requireElement(btn, '.skill-cd-overlay'),
+        cdText: requireElement(btn, '.skill-cd-text'),
       };
     }
 
-    root.querySelector('#btn-life-flask')!.addEventListener('click', () =>
-      this.callbacks.onUseFlask('life')
-    );
-    root.querySelector('#btn-mana-flask')!.addEventListener('click', () =>
-      this.callbacks.onUseFlask('mana')
-    );
-    root.querySelector('#btn-inventory')!.addEventListener('click', () =>
+    this.lifeFlaskBtnEl.addEventListener('click', () => this.callbacks.onUseFlask('life'));
+    this.manaFlaskBtnEl.addEventListener('click', () => this.callbacks.onUseFlask('mana'));
+    requireElement(root, '#btn-inventory').addEventListener('click', () =>
       this.callbacks.onToggleInventory()
     );
-    root.querySelector('#btn-gems')!.addEventListener('click', () =>
+    requireElement(root, '#btn-gems').addEventListener('click', () =>
       this.callbacks.onToggleGems()
     );
-    root.querySelector('#btn-passives')!.addEventListener('click', () =>
+    requireElement(root, '#btn-passives').addEventListener('click', () =>
       this.callbacks.onTogglePassiveTree()
     );
-    root.querySelector('#btn-minimap')!.addEventListener('click', () =>
+    requireElement(root, '#btn-minimap').addEventListener('click', () =>
       this.callbacks.onToggleMinimap()
     );
-    root.querySelector('#btn-help')!.addEventListener('click', () => this.callbacks.onToggleHelp());
-    root.querySelector('#btn-mute')!.addEventListener('click', () => this.callbacks.onToggleMute());
-    root.querySelector('#btn-close-help')!.addEventListener('click', () =>
+    requireElement(root, '#btn-help').addEventListener('click', () =>
       this.callbacks.onToggleHelp()
     );
-    root.querySelector('#btn-restart')!.addEventListener('click', () => this.callbacks.onRestart());
+    this.muteBtnEl.addEventListener('click', () => this.callbacks.onToggleMute());
+    requireElement(root, '#btn-close-help').addEventListener('click', () =>
+      this.callbacks.onToggleHelp()
+    );
+    requireElement(root, '#btn-restart').addEventListener('click', () =>
+      this.callbacks.onRestart()
+    );
   }
 
   public setMuted(muted: boolean): void {
@@ -401,8 +405,14 @@ export class HudView {
     }
 
     // Life & Mana globes + Low-HP danger pulse
-    const lifePct = Math.max(0, Math.min(100, (player.life / Math.max(1, player.stats.maxLife)) * 100));
-    const manaPct = Math.max(0, Math.min(100, (player.mana / Math.max(1, player.stats.maxMana)) * 100));
+    const lifePct = Math.max(
+      0,
+      Math.min(100, (player.life / Math.max(1, player.stats.maxLife)) * 100)
+    );
+    const manaPct = Math.max(
+      0,
+      Math.min(100, (player.mana / Math.max(1, player.stats.maxMana)) * 100)
+    );
     this.lifeFillEl.style.height = `${lifePct}%`;
     this.lifeTextEl.textContent = `${Math.ceil(player.life)} / ${player.stats.maxLife}`;
     this.lifeGlobeWrapEl.classList.toggle('is-low-life', lifePct > 0 && lifePct <= 35);
@@ -417,8 +427,10 @@ export class HudView {
     // Flasks with visual fill level & empty state
     this.lifeFlaskChargesEl.textContent = `${player.lifeFlask.charges}/${player.lifeFlask.maxCharges}`;
     this.manaFlaskChargesEl.textContent = `${player.manaFlask.charges}/${player.manaFlask.maxCharges}`;
-    const lifeFlaskPct = (player.lifeFlask.charges / Math.max(1, player.lifeFlask.maxCharges)) * 100;
-    const manaFlaskPct = (player.manaFlask.charges / Math.max(1, player.manaFlask.maxCharges)) * 100;
+    const lifeFlaskPct =
+      (player.lifeFlask.charges / Math.max(1, player.lifeFlask.maxCharges)) * 100;
+    const manaFlaskPct =
+      (player.manaFlask.charges / Math.max(1, player.manaFlask.maxCharges)) * 100;
     this.lifeFlaskFillEl.style.height = `${lifeFlaskPct}%`;
     this.manaFlaskFillEl.style.height = `${manaFlaskPct}%`;
     this.lifeFlaskBtnEl.classList.toggle('is-empty', player.lifeFlask.charges <= 0);

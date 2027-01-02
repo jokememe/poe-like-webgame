@@ -25,8 +25,11 @@ export class MinimapView {
     `;
     root.appendChild(this.container);
 
-    this.headerEl = this.container.querySelector('#minimap-title')!;
-    this.canvas = this.container.querySelector('#minimap-canvas')!;
+    const headerEl = this.container.querySelector<HTMLDivElement>('#minimap-title');
+    const canvas = this.container.querySelector<HTMLCanvasElement>('#minimap-canvas');
+    if (!headerEl || !canvas) throw new Error('Missing required minimap elements');
+    this.headerEl = headerEl;
+    this.canvas = canvas;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('Could not initialize minimap 2D context');
     this.ctx = ctx;
@@ -119,9 +122,11 @@ export class MinimapView {
           ctx.fillStyle = f === 2 ? 'rgba(218, 198, 152, 0.78)' : 'rgba(155, 144, 122, 0.48)';
           const bw = Math.max(1, scale * 0.2);
           if (ty > 0 && grid[(ty - 1) * cols + tx] === 0) ctx.fillRect(px, py, scale, bw);
-          if (ty < rows - 1 && grid[(ty + 1) * cols + tx] === 0) ctx.fillRect(px, py + scale - bw, scale, bw);
+          if (ty < rows - 1 && grid[(ty + 1) * cols + tx] === 0)
+            ctx.fillRect(px, py + scale - bw, scale, bw);
           if (tx > 0 && grid[ty * cols + (tx - 1)] === 0) ctx.fillRect(px, py, bw, scale);
-          if (tx < cols - 1 && grid[ty * cols + (tx + 1)] === 0) ctx.fillRect(px + scale - bw, py, bw, scale);
+          if (tx < cols - 1 && grid[ty * cols + (tx + 1)] === 0)
+            ctx.fillRect(px + scale - bw, py, bw, scale);
         }
       }
     }
@@ -174,7 +179,7 @@ export class MinimapView {
     }
 
     // 4. Descent Portal
-    if (state.portal && state.portal.active) {
+    if (state.portal?.active) {
       const px = toMapX(state.portal.x);
       const py = toMapY(state.portal.y);
       ctx.strokeStyle = '#c580ff';

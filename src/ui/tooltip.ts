@@ -121,8 +121,10 @@ export class TooltipController {
     clientY: number,
     hintText?: string
   ): void {
-    const colorClass = gem.color === 'green' ? 'gem-tt-green' : gem.color === 'red' ? 'gem-tt-red' : 'gem-tt-blue';
-    const tags = gem.compatibleTags.length > 0 ? gem.compatibleTags.join(', ').toUpperCase() : 'ALL SKILLS';
+    const colorClass =
+      gem.color === 'green' ? 'gem-tt-green' : gem.color === 'red' ? 'gem-tt-red' : 'gem-tt-blue';
+    const tags =
+      gem.compatibleTags.length > 0 ? gem.compatibleTags.join(', ').toUpperCase() : 'ALL SKILLS';
     this.el.className = `arpg-tooltip tooltip-gem ${colorClass}`;
     this.el.innerHTML = `
       <div class="tt-header rarity-magic">

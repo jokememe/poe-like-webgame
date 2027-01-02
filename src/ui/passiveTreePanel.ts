@@ -1,8 +1,4 @@
-import {
-  PASSIVE_TREE_NODES,
-  canAllocateNode,
-  canRefundNode,
-} from '../game/passiveTree';
+import { canAllocateNode, canRefundNode, PASSIVE_TREE_NODES } from '../game/passiveTree';
 import type { GameState, PassiveNode } from '../game/types';
 import type { TooltipController } from './tooltip';
 
@@ -63,23 +59,32 @@ export class PassiveTreePanel {
     `;
     root.appendChild(this.modalEl);
 
-    this.pointsEl = this.modalEl.querySelector('#pt-points')!;
-    this.canvas = this.modalEl.querySelector('#passive-canvas')!;
+    const pointsEl = this.modalEl.querySelector<HTMLElement>('#pt-points');
+    const canvas = this.modalEl.querySelector<HTMLCanvasElement>('#passive-canvas');
+    const closeBtn = this.modalEl.querySelector<HTMLButtonElement>('#pt-close');
+    const zoomInBtn = this.modalEl.querySelector<HTMLButtonElement>('#pt-zoom-in');
+    const zoomOutBtn = this.modalEl.querySelector<HTMLButtonElement>('#pt-zoom-out');
+    const resetBtn = this.modalEl.querySelector<HTMLButtonElement>('#pt-reset');
+    if (!pointsEl || !canvas || !closeBtn || !zoomInBtn || !zoomOutBtn || !resetBtn) {
+      throw new Error('Missing required passive tree panel elements');
+    }
+    this.pointsEl = pointsEl;
+    this.canvas = canvas;
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('Unable to init passive tree canvas');
     this.ctx = context;
 
     this.modalEl.addEventListener('mousedown', (e) => e.stopPropagation());
-    this.modalEl.querySelector('#pt-close')!.addEventListener('click', () => this.callbacks.onClose());
-    this.modalEl.querySelector('#pt-zoom-in')!.addEventListener('click', () => {
+    closeBtn.addEventListener('click', () => this.callbacks.onClose());
+    zoomInBtn.addEventListener('click', () => {
       this.zoom = Math.min(1.8, this.zoom * 1.18);
       this.draw();
     });
-    this.modalEl.querySelector('#pt-zoom-out')!.addEventListener('click', () => {
+    zoomOutBtn.addEventListener('click', () => {
       this.zoom = Math.max(0.45, this.zoom / 1.18);
       this.draw();
     });
-    this.modalEl.querySelector('#pt-reset')!.addEventListener('click', () => {
+    resetBtn.addEventListener('click', () => {
       this.panX = 0;
       this.panY = -65;
       this.zoom = 0.68;
@@ -113,7 +118,8 @@ export class PassiveTreePanel {
   }
 
   private resizeCanvas(): void {
-    const wrap = this.canvas.parentElement!;
+    const wrap = this.canvas.parentElement;
+    if (!wrap) return;
     const rect = wrap.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.max(300, Math.floor(rect.width * dpr));
@@ -254,11 +260,14 @@ export class PassiveTreePanel {
 
     // Subtle twinkling deterministic starfield
     for (let i = 0; i < 90; i++) {
-      const sx = ((i * 7919) % 1000) / 1000 * w;
-      const sy = ((i * 6271 + 313) % 1000) / 1000 * h;
+      const sx = (((i * 7919) % 1000) / 1000) * w;
+      const sy = (((i * 6271 + 313) % 1000) / 1000) * h;
       const r = 0.7 + (i % 3) * 0.45;
       const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(now * (1.2 + (i % 5) * 0.35) + i));
-      ctx.fillStyle = i % 7 === 0 ? `rgba(242, 206, 134, ${twinkle * 0.75})` : `rgba(196, 208, 240, ${twinkle * 0.55})`;
+      ctx.fillStyle =
+        i % 7 === 0
+          ? `rgba(242, 206, 134, ${twinkle * 0.75})`
+          : `rgba(196, 208, 240, ${twinkle * 0.55})`;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -384,7 +393,14 @@ export class PassiveTreePanel {
       const pulse = 0.88 + Math.sin(now * 2.6 + node.x * 0.02) * 0.12;
 
       if (isAlloc || isAvail || isHovered || node.tier === 'keystone' || node.tier === 'origin') {
-        const glow = ctx.createRadialGradient(node.x, node.y, r * 0.35, node.x, node.y, r * haloScale);
+        const glow = ctx.createRadialGradient(
+          node.x,
+          node.y,
+          r * 0.35,
+          node.x,
+          node.y,
+          r * haloScale
+        );
         if (isAlloc) {
           glow.addColorStop(0, `rgba(255, 212, 92, ${0.52 * pulse})`);
           glow.addColorStop(0.55, 'rgba(218, 156, 46, 0.16)');
@@ -434,7 +450,14 @@ export class PassiveTreePanel {
       }
 
       if (isAlloc) {
-        const nGrad = ctx.createRadialGradient(node.x - r * 0.25, node.y - r * 0.25, 2, node.x, node.y, r);
+        const nGrad = ctx.createRadialGradient(
+          node.x - r * 0.25,
+          node.y - r * 0.25,
+          2,
+          node.x,
+          node.y,
+          r
+        );
         nGrad.addColorStop(0, '#fff0c4');
         nGrad.addColorStop(0.35, branchColor);
         nGrad.addColorStop(1, '#1a121d');
@@ -444,7 +467,12 @@ export class PassiveTreePanel {
       }
       ctx.fill();
 
-      ctx.lineWidth = node.tier === 'keystone' || node.tier === 'origin' ? 3.2 : node.tier === 'notable' ? 2.6 : 2;
+      ctx.lineWidth =
+        node.tier === 'keystone' || node.tier === 'origin'
+          ? 3.2
+          : node.tier === 'notable'
+            ? 2.6
+            : 2;
       ctx.strokeStyle = isHovered
         ? '#ffffff'
         : isAlloc
@@ -455,7 +483,11 @@ export class PassiveTreePanel {
       ctx.stroke();
 
       // Inner jewel emblem
-      ctx.fillStyle = isAlloc ? '#fff4d2' : isAvail ? 'rgba(200, 212, 238, 0.55)' : 'rgba(116, 108, 138, 0.35)';
+      ctx.fillStyle = isAlloc
+        ? '#fff4d2'
+        : isAvail
+          ? 'rgba(200, 212, 238, 0.55)'
+          : 'rgba(116, 108, 138, 0.35)';
       ctx.beginPath();
       ctx.arc(node.x, node.y, node.tier === 'small' ? 3.2 : 5, 0, Math.PI * 2);
       ctx.fill();

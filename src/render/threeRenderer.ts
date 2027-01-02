@@ -139,8 +139,22 @@ export class ThreeRenderer {
   private sharedDiscGeo = new THREE.CircleGeometry(1, 36);
   private sharedCylGeo = new THREE.CylinderGeometry(1, 1, 1, 12);
   private sharedConeGeo = new THREE.ConeGeometry(1, 1, 6);
-  private sharedCleaveOuterGeo = new THREE.RingGeometry(0.62, 1.0, 26, 1, -Math.PI * 0.46, Math.PI * 0.92);
-  private sharedCleaveInnerGeo = new THREE.RingGeometry(0.42, 0.72, 22, 1, -Math.PI * 0.4, Math.PI * 0.8);
+  private sharedCleaveOuterGeo = new THREE.RingGeometry(
+    0.62,
+    1.0,
+    26,
+    1,
+    -Math.PI * 0.46,
+    Math.PI * 0.92
+  );
+  private sharedCleaveInnerGeo = new THREE.RingGeometry(
+    0.42,
+    0.72,
+    22,
+    1,
+    -Math.PI * 0.4,
+    Math.PI * 0.8
+  );
   private sharedGeos = new Set<THREE.BufferGeometry>();
 
   constructor(
@@ -273,6 +287,12 @@ export class ThreeRenderer {
   }
 
   private createProceduralTextures(): void {
+    const get2DContext = (canvas: HTMLCanvasElement): CanvasRenderingContext2D => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not initialize 2D canvas context');
+      return ctx;
+    };
+
     // Deterministic hash helper for organic stone texture grain
     const hash = (a: number, b: number) => {
       const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -284,21 +304,21 @@ export class ThreeRenderer {
     const fCanvas = document.createElement('canvas');
     fCanvas.width = fSize;
     fCanvas.height = fSize;
-    const fctx = fCanvas.getContext('2d')!;
+    const fctx = get2DContext(fCanvas);
     fctx.fillStyle = '#0d0b12';
     fctx.fillRect(0, 0, fSize, fSize);
 
     const fbCanvas = document.createElement('canvas');
     fbCanvas.width = fSize;
     fbCanvas.height = fSize;
-    const fbctx = fbCanvas.getContext('2d')!;
+    const fbctx = get2DContext(fbCanvas);
     fbctx.fillStyle = '#141414';
     fbctx.fillRect(0, 0, fSize, fSize);
 
     const frCanvas = document.createElement('canvas');
     frCanvas.width = fSize;
     frCanvas.height = fSize;
-    const frctx = frCanvas.getContext('2d')!;
+    const frctx = get2DContext(frCanvas);
     frctx.fillStyle = '#e8e8e8';
     frctx.fillRect(0, 0, fSize, fSize);
 
@@ -391,21 +411,21 @@ export class ThreeRenderer {
     const wCanvas = document.createElement('canvas');
     wCanvas.width = wSize;
     wCanvas.height = wSize;
-    const wctx = wCanvas.getContext('2d')!;
+    const wctx = get2DContext(wCanvas);
     wctx.fillStyle = '#0c0a12';
     wctx.fillRect(0, 0, wSize, wSize);
 
     const wbCanvas = document.createElement('canvas');
     wbCanvas.width = wSize;
     wbCanvas.height = wSize;
-    const wbctx = wbCanvas.getContext('2d')!;
+    const wbctx = get2DContext(wbCanvas);
     wbctx.fillStyle = '#121212';
     wbctx.fillRect(0, 0, wSize, wSize);
 
     const wrCanvas = document.createElement('canvas');
     wrCanvas.width = wSize;
     wrCanvas.height = wSize;
-    const wrctx = wrCanvas.getContext('2d')!;
+    const wrctx = get2DContext(wrCanvas);
     wrctx.fillStyle = '#dadada';
     wrctx.fillRect(0, 0, wSize, wSize);
 
@@ -470,7 +490,7 @@ export class ThreeRenderer {
     const sCanvas = document.createElement('canvas');
     sCanvas.width = 128;
     sCanvas.height = 128;
-    const sctx = sCanvas.getContext('2d')!;
+    const sctx = get2DContext(sCanvas);
     const sGrad = sctx.createRadialGradient(64, 64, 6, 64, 64, 62);
     sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.84)');
     sGrad.addColorStop(0.45, 'rgba(0, 0, 0, 0.52)');
@@ -674,28 +694,26 @@ export class ThreeRenderer {
         const h = 76;
         const cx = obs.x + obs.w / 2;
         const cz = obs.y + obs.h / 2;
-        const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(obs.w, h, obs.h),
-          [wallMat, wallMat, wallTopMat, wallTopMat, wallMat, wallMat]
-        );
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(obs.w, h, obs.h), [
+          wallMat,
+          wallMat,
+          wallTopMat,
+          wallTopMat,
+          wallMat,
+          wallMat,
+        ]);
         mesh.position.set(cx, h / 2, cz);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         this.worldGroup.add(mesh);
 
         // Beveled wall-base plinth & top coping cap
-        const plinth = new THREE.Mesh(
-          new THREE.BoxGeometry(obs.w + 4, 9, obs.h + 4),
-          plinthMat
-        );
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 4, 9, obs.h + 4), plinthMat);
         plinth.position.set(cx, 4.5, cz);
         plinth.receiveShadow = true;
         this.worldGroup.add(plinth);
 
-        const coping = new THREE.Mesh(
-          new THREE.BoxGeometry(obs.w + 3, 5, obs.h + 3),
-          plinthMat
-        );
+        const coping = new THREE.Mesh(new THREE.BoxGeometry(obs.w + 3, 5, obs.h + 3), plinthMat);
         coping.position.set(cx, h + 1.5, cz);
         this.worldGroup.add(coping);
       } else if (obs.kind === 'pillar') {
@@ -707,16 +725,25 @@ export class ThreeRenderer {
         shaft.receiveShadow = true;
         group.add(shaft);
 
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.06, 10, obs.h * 1.06), plinthMat);
+        const plinth = new THREE.Mesh(
+          new THREE.BoxGeometry(obs.w * 1.06, 10, obs.h * 1.06),
+          plinthMat
+        );
         plinth.position.y = 5;
         plinth.receiveShadow = true;
         group.add(plinth);
 
-        const baseTrim = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.94, 6, obs.h * 0.94), trimMat);
+        const baseTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(obs.w * 0.94, 6, obs.h * 0.94),
+          trimMat
+        );
         baseTrim.position.y = 13;
         group.add(baseTrim);
 
-        const capTrim = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.96, 6, obs.h * 0.96), trimMat);
+        const capTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(obs.w * 0.96, 6, obs.h * 0.96),
+          trimMat
+        );
         capTrim.position.y = h - 2;
         group.add(capTrim);
 
@@ -729,22 +756,34 @@ export class ThreeRenderer {
         this.worldGroup.add(group);
       } else if (obs.kind === 'altar') {
         const group = new THREE.Group();
-        const dais = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.12, 8, obs.h * 1.12), plinthMat);
+        const dais = new THREE.Mesh(
+          new THREE.BoxGeometry(obs.w * 1.12, 8, obs.h * 1.12),
+          plinthMat
+        );
         dais.position.y = 4;
         dais.receiveShadow = true;
         group.add(dais);
 
-        const body = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.94, 28, obs.h * 0.94), pillarMat);
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(obs.w * 0.94, 28, obs.h * 0.94),
+          pillarMat
+        );
         body.position.y = 22;
         body.castShadow = true;
         body.receiveShadow = true;
         group.add(body);
 
-        const collar = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.02, 4, obs.h * 1.02), trimMat);
+        const collar = new THREE.Mesh(
+          new THREE.BoxGeometry(obs.w * 1.02, 4, obs.h * 1.02),
+          trimMat
+        );
         collar.position.y = 37;
         group.add(collar);
 
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.74, 3.5, obs.h * 0.54), altarGlowMat);
+        const slab = new THREE.Mesh(
+          new THREE.BoxGeometry(obs.w * 0.74, 3.5, obs.h * 0.54),
+          altarGlowMat
+        );
         slab.position.y = 40;
         group.add(slab);
 
@@ -790,7 +829,11 @@ export class ThreeRenderer {
     }
 
     // 3D Wrought-Iron Braziers with dual-layer glowing flames & contact shadows
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x26222c, roughness: 0.42, metalness: 0.82 });
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x26222c,
+      roughness: 0.42,
+      metalness: 0.82,
+    });
     const emberBedMat = new THREE.MeshStandardMaterial({
       color: 0xff5a1f,
       emissive: 0xff4210,
@@ -848,9 +891,21 @@ export class ThreeRenderer {
     }
 
     // Destructible Barrels & Bone Urns with contact shadows
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.82, metalness: 0.08 });
-    const bandMat = new THREE.MeshStandardMaterial({ color: 0x3f3c48, roughness: 0.42, metalness: 0.78 });
-    const urnMat = new THREE.MeshStandardMaterial({ color: 0x9c9284, roughness: 0.68, metalness: 0.14 });
+    const woodMat = new THREE.MeshStandardMaterial({
+      color: 0x6b4426,
+      roughness: 0.82,
+      metalness: 0.08,
+    });
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0x3f3c48,
+      roughness: 0.42,
+      metalness: 0.78,
+    });
+    const urnMat = new THREE.MeshStandardMaterial({
+      color: 0x9c9284,
+      roughness: 0.68,
+      metalness: 0.14,
+    });
     for (const prop of state.destructibles) {
       const group = new THREE.Group();
       if (prop.kind === 'barrel') {
@@ -1445,8 +1500,10 @@ export class ThreeRenderer {
   }
 
   private updateCamera(state: GameState): void {
-    const shakeX = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
-    const shakeZ = state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
+    const shakeX =
+      state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
+    const shakeZ =
+      state.shakeIntensity > 0 ? (Math.random() - 0.5) * state.shakeIntensity * 2.2 : 0;
 
     const cx = state.camera.x + shakeX;
     const cz = state.camera.y + shakeZ;
@@ -1560,7 +1617,7 @@ export class ThreeRenderer {
     }
 
     // Descent Portal
-    if (state.portal && state.portal.active) {
+    if (state.portal?.active) {
       if (!this.portalGroup) {
         const g = new THREE.Group();
         const ringMat = new THREE.MeshBasicMaterial({ color: 0xb66eff });
@@ -1609,7 +1666,10 @@ export class ThreeRenderer {
       this.playerRig.rightLeg.rotation.z = -swing;
     }
     if (this.playerRig.cape) {
-      const sway = speed > 10 ? 0.24 + Math.sin(player.walkPhase * 2) * 0.1 : 0.06 + Math.sin(state.time * 2.2) * 0.04;
+      const sway =
+        speed > 10
+          ? 0.24 + Math.sin(player.walkPhase * 2) * 0.1
+          : 0.06 + Math.sin(state.time * 2.2) * 0.04;
       this.playerRig.cape.rotation.z = sway;
     }
     if (this.playerRig.orbRing) {
@@ -1674,11 +1734,14 @@ export class ThreeRenderer {
       }
       if (rig.rightArm) {
         // Subtle idle weapon menace + swing punch when attacking
-        const attackRatio = enemy.attackTimer > 0 && enemy.attackCooldown > 0
-          ? Math.max(0, 1 - enemy.attackTimer / enemy.attackCooldown)
-          : 0;
+        const attackRatio =
+          enemy.attackTimer > 0 && enemy.attackCooldown > 0
+            ? Math.max(0, 1 - enemy.attackTimer / enemy.attackCooldown)
+            : 0;
         rig.rightArm.rotation.y =
-          attackRatio > 0.8 ? -0.9 + ((attackRatio - 0.8) / 0.2) * 1.9 : -0.25 + Math.sin(state.time * 2.5) * 0.08;
+          attackRatio > 0.8
+            ? -0.9 + ((attackRatio - 0.8) / 0.2) * 1.9
+            : -0.25 + Math.sin(state.time * 2.5) * 0.08;
       }
 
       if (rig.eliteHalo) {
@@ -1721,7 +1784,13 @@ export class ThreeRenderer {
     this.clearGroup(this.transientGroup, true);
 
     let skillLightIdx = 0;
-    const assignSkillLight = (x: number, y: number, z: number, color: number, intensity: number) => {
+    const assignSkillLight = (
+      x: number,
+      y: number,
+      z: number,
+      color: number,
+      intensity: number
+    ) => {
       if (skillLightIdx >= this.skillLights.length) return;
       const pl = this.skillLights[skillLightIdx++];
       pl.color.setHex(color);
@@ -1815,7 +1884,13 @@ export class ThreeRenderer {
         runeGroup.add(bar1, bar2);
         this.transientGroup.add(runeGroup);
 
-        assignSkillLight(t.x, 58, t.y, imminent ? 0xff8c28 : 0xff2818, 3000 * (0.65 + progress * 0.65));
+        assignSkillLight(
+          t.x,
+          58,
+          t.y,
+          imminent ? 0xff8c28 : 0xff2818,
+          3000 * (0.65 + progress * 0.65)
+        );
       } else if (t.kind === 'sunder') {
         const group = new THREE.Group();
         group.position.set(t.x, 1.4, t.y);
@@ -2020,7 +2095,11 @@ export class ThreeRenderer {
         for (let i = 0; i < spikeCount; i++) {
           const a = (i / spikeCount) * Math.PI * 2 + 0.3;
           const spike = new THREE.Mesh(this.sharedConeGeo, spikeMat);
-          spike.position.set(fx.x + Math.cos(a) * r * 0.82, spikeH * 0.4, fx.y + Math.sin(a) * r * 0.82);
+          spike.position.set(
+            fx.x + Math.cos(a) * r * 0.82,
+            spikeH * 0.4,
+            fx.y + Math.sin(a) * r * 0.82
+          );
           spike.rotation.y = -a;
           spike.rotation.z = -0.35;
           spike.scale.set(5.5, spikeH, 5.5);
@@ -2199,7 +2278,8 @@ export class ThreeRenderer {
       if (getFogStateAtWorld(state.world, enemy.x, enemy.y) === 0) continue;
 
       const pos = this.worldToScreen(enemy.x, enemy.y, enemy.kind === 'brute' ? 76 : 58);
-      if (pos.x < -60 || pos.x > this.width + 60 || pos.y < -40 || pos.y > this.height + 40) continue;
+      if (pos.x < -60 || pos.x > this.width + 60 || pos.y < -40 || pos.y > this.height + 40)
+        continue;
 
       const barW = enemy.isElite ? 62 : 44;
       const barH = enemy.isElite ? 6 : 5;
@@ -2234,7 +2314,7 @@ export class ThreeRenderer {
       );
     }
 
-    if (state.portal && state.portal.active) {
+    if (state.portal?.active) {
       const pos = this.worldToScreen(state.portal.x, state.portal.y, 88);
       this.drawWorldPill(
         ctx,
@@ -2311,7 +2391,8 @@ export class ThreeRenderer {
       const y = resolveLabelY(x, Math.round(pos.y - h / 2), w, h);
       gg.screenBounds = { x, y, w, h };
 
-      const border = def.color === 'green' ? '#49e082' : def.color === 'red' ? '#ff6464' : '#58a8ff';
+      const border =
+        def.color === 'green' ? '#49e082' : def.color === 'red' ? '#ff6464' : '#58a8ff';
       const hovered = state.hoveredGemId === gg.id;
       ctx.save();
       ctx.shadowColor = hovered ? 'rgba(120, 230, 255, 0.5)' : 'rgba(0, 0, 0, 0.88)';
@@ -2334,7 +2415,7 @@ export class ThreeRenderer {
     // 5. Floating combat text
     for (const ft of state.floatingTexts) {
       const progress = ft.elapsed / Math.max(0.01, ft.duration);
-      const alpha = Math.max(0, 1 - Math.pow(progress, 1.8));
+      const alpha = Math.max(0, 1 - progress ** 1.8);
       const pos = this.worldToScreen(ft.x, ft.y, 46 + progress * 34);
 
       ctx.save();

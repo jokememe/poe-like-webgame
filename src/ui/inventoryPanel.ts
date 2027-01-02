@@ -57,12 +57,20 @@ export class InventoryPanel {
     `;
     root.appendChild(this.panelEl);
 
-    this.equipGridEl = this.panelEl.querySelector('#equip-grid')!;
-    this.invGridEl = this.panelEl.querySelector('#inv-grid')!;
-    this.statsGridEl = this.panelEl.querySelector('#stats-grid')!;
-    this.invCountEl = this.panelEl.querySelector('#inv-count')!;
+    const equipGridEl = this.panelEl.querySelector<HTMLElement>('#equip-grid');
+    const invGridEl = this.panelEl.querySelector<HTMLElement>('#inv-grid');
+    const statsGridEl = this.panelEl.querySelector<HTMLElement>('#stats-grid');
+    const invCountEl = this.panelEl.querySelector<HTMLElement>('#inv-count');
+    const closeBtn = this.panelEl.querySelector<HTMLButtonElement>('#btn-close-inv');
+    if (!equipGridEl || !invGridEl || !statsGridEl || !invCountEl || !closeBtn) {
+      throw new Error('Missing required inventory panel elements');
+    }
+    this.equipGridEl = equipGridEl;
+    this.invGridEl = invGridEl;
+    this.statsGridEl = statsGridEl;
+    this.invCountEl = invCountEl;
 
-    this.panelEl.querySelector('#btn-close-inv')!.addEventListener('click', () => {
+    closeBtn.addEventListener('click', () => {
       this.callbacks.onClose();
     });
 
