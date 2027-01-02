@@ -2,6 +2,7 @@ import { SKILL_ORDER, SKILLS } from '../game/combat';
 import { getEffectiveSkill } from '../game/engine';
 import { SUPPORT_GEMS } from '../game/gems';
 import type { GameState, SkillId } from '../game/types';
+import { DialogController } from './dialogController';
 import {
   FLASK_SVG_ICONS,
   GLOBE_FILIGREE_SVG,
@@ -55,6 +56,11 @@ export class HudView {
   private manaFlaskFillEl!: HTMLElement;
   private lifeFlaskChargesEl!: HTMLElement;
   private manaFlaskChargesEl!: HTMLElement;
+  private inventoryBtnEl!: HTMLButtonElement;
+  private gemsBtnEl!: HTMLButtonElement;
+  private passivesBtnEl!: HTMLButtonElement;
+  private minimapBtnEl!: HTMLButtonElement;
+  private helpBtnEl!: HTMLButtonElement;
   private muteBtnEl!: HTMLButtonElement;
   private muteIconEl!: HTMLElement;
   private muteLabelEl!: HTMLElement;
@@ -80,6 +86,9 @@ export class HudView {
   private deathOverlayEl!: HTMLElement;
   private deathSummaryEl!: HTMLElement;
   private helpModalEl!: HTMLElement;
+  private deathDialog!: DialogController;
+  private helpDialog!: DialogController;
+  private deathOpen = false;
   private helpOpen = false;
   private latestState: GameState | null = null;
 
@@ -129,29 +138,29 @@ export class HudView {
       </div>
 
       <div class="hud-top-right">
-        <button id="btn-inventory" class="hud-nav-btn" type="button">
+        <button id="btn-inventory" class="hud-nav-btn" type="button" aria-expanded="false" aria-controls="inventory-panel">
           ${HUD_SVG_ICONS.inventory}
           <span>Inventory</span>
           <kbd>I</kbd>
         </button>
-        <button id="btn-gems" class="hud-nav-btn" type="button">
+        <button id="btn-gems" class="hud-nav-btn" type="button" aria-expanded="false" aria-controls="gem-panel">
           ${HUD_SVG_ICONS.gems}
           <span>Gems</span>
           <kbd>K</kbd>
           <span id="gem-count-badge" class="badge gem-badge">3</span>
         </button>
-        <button id="btn-passives" class="hud-nav-btn" type="button">
+        <button id="btn-passives" class="hud-nav-btn" type="button" aria-expanded="false" aria-controls="passive-modal">
           ${HUD_SVG_ICONS.passives}
           <span>Passives</span>
           <kbd>P</kbd>
           <span id="passive-points-badge" class="badge hidden">1</span>
         </button>
-        <button id="btn-minimap" class="hud-nav-btn" type="button">
+        <button id="btn-minimap" class="hud-nav-btn" type="button" aria-expanded="false" aria-controls="minimap-root">
           ${HUD_SVG_ICONS.map}
           <span>Map</span>
           <kbd>Tab</kbd>
         </button>
-        <button id="btn-help" class="hud-nav-btn" type="button">
+        <button id="btn-help" class="hud-nav-btn" type="button" aria-expanded="false" aria-controls="help-modal">
           ${HUD_SVG_ICONS.help}
           <span>Controls</span>
           <kbd>H</kbd>
@@ -238,7 +247,7 @@ export class HudView {
 
       <div id="death-overlay" class="modal-backdrop hidden">
         <div class="death-modal">
-          <h2>YOU HAVE PERISHED</h2>
+          <h2 id="death-dialog-title">YOU HAVE PERISHED</h2>
           <p id="death-summary">Slain in the Ashen Crypt.</p>
           <button id="btn-restart" class="primary-btn" type="button">Resurrect &amp; Restart</button>
         </div>
@@ -247,8 +256,8 @@ export class HudView {
       <div id="help-modal" class="modal-backdrop hidden">
         <div class="help-modal">
           <div class="panel-header">
-            <h3>Controls &amp; Dungeon Guide</h3>
-            <button id="btn-close-help" class="close-btn" type="button">✕</button>
+            <h3 id="help-dialog-title">Controls &amp; Dungeon Guide</h3>
+            <button id="btn-close-help" class="close-btn" type="button" aria-label="Close Controls Guide">✕</button>
           </div>
           <div class="controls-grid">
             <div class="ctrl-row"><kbd>WASD / Arrows</kbd><span>Move Exile smoothly (isometric aligned)</span></div>
@@ -300,12 +309,37 @@ export class HudView {
     this.manaFlaskFillEl = root.querySelector('#mana-flask-fill')!;
     this.lifeFlaskChargesEl = root.querySelector('#life-flask-charges')!;
     this.manaFlaskChargesEl = root.querySelector('#mana-flask-charges')!;
+    this.inventoryBtnEl = root.querySelector('#btn-inventory')!;
+    this.gemsBtnEl = root.querySelector('#btn-gems')!;
+    this.passivesBtnEl = root.querySelector('#btn-passives')!;
+    this.minimapBtnEl = root.querySelector('#btn-minimap')!;
+    this.helpBtnEl = root.querySelector('#btn-help')!;
     this.muteBtnEl = root.querySelector('#btn-mute')!;
     this.muteIconEl = root.querySelector('#mute-icon-wrap')!;
     this.muteLabelEl = root.querySelector('#mute-label')!;
     this.deathOverlayEl = root.querySelector('#death-overlay')!;
     this.deathSummaryEl = root.querySelector('#death-summary')!;
     this.helpModalEl = root.querySelector('#help-modal')!;
+
+    this.deathDialog = new DialogController({
+      container: this.deathOverlayEl,
+      role: 'alertdialog',
+      labelledBy: 'death-dialog-title',
+      describedBy: 'death-summary',
+      modal: true,
+      dismissOnEscape: false,
+      initialFocusSelector: '#btn-restart',
+    });
+
+    this.helpDialog = new DialogController({
+      container: this.helpModalEl,
+      role: 'dialog',
+      labelledBy: 'help-dialog-title',
+      modal: true,
+      dismissOnEscape: true,
+      initialFocusSelector: '#btn-close-help',
+      onRequestClose: () => this.callbacks.onToggleHelp(),
+    });
 
     const skillBar = root.querySelector('#skill-bar')!;
     for (const skillId of SKILL_ORDER) {
@@ -371,13 +405,44 @@ export class HudView {
     this.muteLabelEl.textContent = muted ? 'Muted' : 'Audio';
   }
 
-  public setHelpOpen(open: boolean): void {
+  public setExpandedStates(states: {
+    inventory: boolean;
+    gems: boolean;
+    passives: boolean;
+    minimap: boolean;
+    help: boolean;
+  }): void {
+    this.inventoryBtnEl.setAttribute('aria-expanded', states.inventory ? 'true' : 'false');
+    this.gemsBtnEl.setAttribute('aria-expanded', states.gems ? 'true' : 'false');
+    this.passivesBtnEl.setAttribute('aria-expanded', states.passives ? 'true' : 'false');
+    this.minimapBtnEl.setAttribute('aria-expanded', states.minimap ? 'true' : 'false');
+    this.helpBtnEl.setAttribute('aria-expanded', states.help ? 'true' : 'false');
+  }
+
+  public setHelpOpen(open: boolean, restoreFocus = true): void {
+    if (this.helpOpen === open) return;
     this.helpOpen = open;
     this.helpModalEl.classList.toggle('hidden', !open);
+    if (open) {
+      this.helpDialog.open();
+    } else {
+      this.helpDialog.close(restoreFocus);
+    }
   }
 
   public isHelpOpen(): boolean {
     return this.helpOpen;
+  }
+
+  public setDeathOpen(open: boolean, restoreFocus = true): void {
+    if (this.deathOpen === open) return;
+    this.deathOpen = open;
+    this.deathOverlayEl.classList.toggle('hidden', !open);
+    if (open) {
+      this.deathDialog.open();
+    } else {
+      this.deathDialog.close(restoreFocus);
+    }
   }
 
   public update(state: GameState): void {
@@ -521,10 +586,10 @@ export class HudView {
 
     // Death screen
     if (player.dead) {
-      this.deathOverlayEl.classList.remove('hidden');
       this.deathSummaryEl.textContent = `Reached Floor ${state.floor} · Level ${player.level} · ${state.kills} Monsters Slain`;
+      this.setDeathOpen(true);
     } else {
-      this.deathOverlayEl.classList.add('hidden');
+      this.setDeathOpen(false);
     }
   }
 }

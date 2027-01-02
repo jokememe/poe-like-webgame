@@ -1,5 +1,6 @@
 import { MAX_INVENTORY_SIZE } from '../game/engine';
 import type { EquipmentSlot, GameState, Item } from '../game/types';
+import { DialogController } from './dialogController';
 import { SLOT_SVG_ICONS } from './icons';
 import type { TooltipController } from './tooltip';
 
@@ -25,6 +26,7 @@ export class InventoryPanel {
   private invCountEl: HTMLElement;
   private open = false;
   private lastSignature = '';
+  private dialog: DialogController;
 
   constructor(
     root: HTMLElement,
@@ -32,11 +34,12 @@ export class InventoryPanel {
     private tooltip: TooltipController
   ) {
     this.panelEl = document.createElement('div');
+    this.panelEl.id = 'inventory-panel';
     this.panelEl.className = 'side-panel inventory-panel hidden';
     this.panelEl.innerHTML = `
       <div class="panel-header">
-        <h3>Character &amp; Inventory</h3>
-        <button id="btn-close-inv" class="close-btn" type="button">✕</button>
+        <h3 id="inventory-dialog-title">Character &amp; Inventory</h3>
+        <button id="btn-close-inv" class="close-btn" type="button" aria-label="Close Inventory">✕</button>
       </div>
 
       <div class="panel-section">
@@ -69,20 +72,40 @@ export class InventoryPanel {
     // Prevent clicks inside panel from leaking to canvas
     this.panelEl.addEventListener('mousedown', (e) => e.stopPropagation());
     this.panelEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.dialog = new DialogController({
+      container: this.panelEl,
+      role: 'dialog',
+      labelledBy: 'inventory-dialog-title',
+      modal: false,
+      dismissOnEscape: true,
+      onRequestClose: () => this.callbacks.onClose(),
+    });
   }
 
   public isOpen(): boolean {
     return this.open;
   }
 
-  public setOpen(open: boolean, state?: GameState): void {
+  public setOpen(open: boolean, state?: GameState, restoreFocus = true): void {
+    if (this.open === open) {
+      if (open && state) {
+        this.lastSignature = '';
+        this.render(state);
+      }
+      return;
+    }
     this.open = open;
     this.panelEl.classList.toggle('hidden', !open);
     if (!open) {
       this.tooltip.hide();
-    } else if (state) {
-      this.lastSignature = '';
-      this.render(state);
+      this.dialog.close(restoreFocus);
+    } else {
+      if (state) {
+        this.lastSignature = '';
+        this.render(state);
+      }
+      this.dialog.open();
     }
   }
 

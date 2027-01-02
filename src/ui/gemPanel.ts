@@ -7,6 +7,7 @@ import {
   SUPPORT_GEMS,
 } from '../game/gems';
 import type { GameState, SkillId, SupportGemItem } from '../game/types';
+import { DialogController } from './dialogController';
 import { SKILL_SVG_ICONS } from './icons';
 import type { TooltipController } from './tooltip';
 
@@ -24,6 +25,7 @@ export class GemPanel {
   private open = false;
   private selectedGemId: string | null = null;
   private lastSignature = '';
+  private dialog: DialogController;
 
   constructor(
     root: HTMLElement,
@@ -31,11 +33,12 @@ export class GemPanel {
     private tooltip: TooltipController
   ) {
     this.panelEl = document.createElement('div');
+    this.panelEl.id = 'gem-panel';
     this.panelEl.className = 'side-panel gem-panel hidden';
     this.panelEl.innerHTML = `
       <div class="panel-header">
-        <h3>Skill &amp; Support Gems</h3>
-        <button id="btn-close-gems" class="close-btn" type="button">✕</button>
+        <h3 id="gem-dialog-title">Skill &amp; Support Gems</h3>
+        <button id="btn-close-gems" class="close-btn" type="button" aria-label="Close Skill and Support Gems">✕</button>
       </div>
       <div id="gem-panel-status" class="gem-status-hint">
         Select a Support Gem below, then click any compatible Skill Socket to link it. Click a linked socket to unsocket.
@@ -60,21 +63,41 @@ export class GemPanel {
     });
     this.panelEl.addEventListener('mousedown', (e) => e.stopPropagation());
     this.panelEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.dialog = new DialogController({
+      container: this.panelEl,
+      role: 'dialog',
+      labelledBy: 'gem-dialog-title',
+      modal: false,
+      dismissOnEscape: true,
+      onRequestClose: () => this.callbacks.onClose(),
+    });
   }
 
   public isOpen(): boolean {
     return this.open;
   }
 
-  public setOpen(open: boolean, state?: GameState): void {
+  public setOpen(open: boolean, state?: GameState, restoreFocus = true): void {
+    if (this.open === open) {
+      if (open && state) {
+        this.lastSignature = '';
+        this.render(state);
+      }
+      return;
+    }
     this.open = open;
     this.panelEl.classList.toggle('hidden', !open);
     if (!open) {
       this.selectedGemId = null;
       this.tooltip.hide();
-    } else if (state) {
-      this.lastSignature = '';
-      this.render(state);
+      this.dialog.close(restoreFocus);
+    } else {
+      if (state) {
+        this.lastSignature = '';
+        this.render(state);
+      }
+      this.dialog.open();
     }
   }
 

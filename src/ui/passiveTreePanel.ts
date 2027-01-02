@@ -4,6 +4,7 @@ import {
   canRefundNode,
 } from '../game/passiveTree';
 import type { GameState, PassiveNode } from '../game/types';
+import { DialogController } from './dialogController';
 import type { TooltipController } from './tooltip';
 
 export interface PassiveTreeCallbacks {
@@ -18,6 +19,7 @@ export class PassiveTreePanel {
   private ctx: CanvasRenderingContext2D;
   private pointsEl: HTMLElement;
   private open = false;
+  private dialog: DialogController;
 
   // Pan & Zoom state
   private panX = 0;
@@ -36,19 +38,20 @@ export class PassiveTreePanel {
     private tooltip: TooltipController
   ) {
     this.modalEl = document.createElement('div');
+    this.modalEl.id = 'passive-modal';
     this.modalEl.className = 'passive-modal hidden';
     this.modalEl.innerHTML = `
       <div class="passive-header">
         <div>
-          <h3>Passive Skill Tree</h3>
+          <h3 id="passive-dialog-title">Passive Skill Tree</h3>
           <span class="passive-sub">Drag to Pan · Scroll to Zoom · Left-click Allocate · Right-click Refund</span>
         </div>
         <div class="passive-controls">
           <div class="passive-points-pill">Unspent Points: <strong id="pt-points">0</strong></div>
-          <button id="pt-zoom-in" class="mini-btn" type="button">+</button>
-          <button id="pt-zoom-out" class="mini-btn" type="button">−</button>
+          <button id="pt-zoom-in" class="mini-btn" type="button" aria-label="Zoom In">+</button>
+          <button id="pt-zoom-out" class="mini-btn" type="button" aria-label="Zoom Out">−</button>
           <button id="pt-reset" class="mini-btn" type="button">Center</button>
-          <button id="pt-close" class="close-btn" type="button">✕</button>
+          <button id="pt-close" class="close-btn" type="button" aria-label="Close Passive Skill Tree">✕</button>
         </div>
       </div>
       <div class="passive-canvas-wrap">
@@ -87,22 +90,40 @@ export class PassiveTreePanel {
     });
 
     this.bindCanvasEvents();
+
+    this.dialog = new DialogController({
+      container: this.modalEl,
+      role: 'dialog',
+      labelledBy: 'passive-dialog-title',
+      modal: true,
+      dismissOnEscape: true,
+      onRequestClose: () => this.callbacks.onClose(),
+    });
   }
 
   public isOpen(): boolean {
     return this.open;
   }
 
-  public setOpen(open: boolean, state?: GameState): void {
+  public setOpen(open: boolean, state?: GameState, restoreFocus = true): void {
+    if (this.open === open) {
+      if (open && state) {
+        this.latestState = state;
+        this.draw();
+      }
+      return;
+    }
     this.open = open;
     this.modalEl.classList.toggle('hidden', !open);
     if (!open) {
       this.tooltip.hide();
+      this.dialog.close(restoreFocus);
       return;
     }
     if (state) this.latestState = state;
     this.resizeCanvas();
     this.draw();
+    this.dialog.open();
   }
 
   public update(state: GameState): void {
