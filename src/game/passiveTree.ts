@@ -1,4 +1,5 @@
-import type { PassiveNode } from './types';
+import { computeCharacterStats } from './stats';
+import type { CharacterStats, EquipmentMap, PassiveNode } from './types';
 
 export const ORIGIN_NODE_ID = 'origin';
 
@@ -463,4 +464,66 @@ export function refundPassiveNode(
     availablePoints: availablePoints + 1,
     changed: true,
   };
+}
+
+export function resetPassiveTree(
+  allocatedIds: readonly string[],
+  availablePoints: number
+): { allocatedIds: string[]; availablePoints: number; refundedCount: number; changed: boolean } {
+  const uniqueNonOrigin = new Set(allocatedIds);
+  uniqueNonOrigin.delete(ORIGIN_NODE_ID);
+  const refundedCount = uniqueNonOrigin.size;
+
+  if (refundedCount === 0 && allocatedIds.length === 1 && allocatedIds[0] === ORIGIN_NODE_ID) {
+    return {
+      allocatedIds: [ORIGIN_NODE_ID],
+      availablePoints,
+      refundedCount: 0,
+      changed: false,
+    };
+  }
+
+  return {
+    allocatedIds: [ORIGIN_NODE_ID],
+    availablePoints: availablePoints + refundedCount,
+    refundedCount,
+    changed: true,
+  };
+}
+
+export interface PassiveHoverPreview {
+  node: PassiveNode;
+  mode: 'allocate' | 'refund';
+  current: CharacterStats;
+  preview: CharacterStats;
+}
+
+export function computePassiveHoverPreview(
+  level: number,
+  equipment: EquipmentMap,
+  allocatedIds: readonly string[],
+  hoveredNodeId: string | null
+): PassiveHoverPreview | null {
+  if (!hoveredNodeId) return null;
+  const node = NODE_MAP.get(hoveredNodeId);
+  if (!node) return null;
+
+  const isAllocated = allocatedIds.includes(hoveredNodeId);
+  let mode: 'allocate' | 'refund';
+  let simulatedAllocated: string[];
+
+  if (!isAllocated) {
+    mode = 'allocate';
+    simulatedAllocated = [...allocatedIds, hoveredNodeId];
+  } else if (canRefundNode(hoveredNodeId, allocatedIds)) {
+    mode = 'refund';
+    simulatedAllocated = allocatedIds.filter((id) => id !== hoveredNodeId);
+  } else {
+    return null;
+  }
+
+  const current = computeCharacterStats(level, equipment, allocatedIds, PASSIVE_TREE_NODES);
+  const preview = computeCharacterStats(level, equipment, simulatedAllocated, PASSIVE_TREE_NODES);
+
+  return { node, mode, current, preview };
 }
