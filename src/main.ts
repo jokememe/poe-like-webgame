@@ -70,6 +70,60 @@ function syncPauseState(): void {
   state.paused = passiveTreePanel.isOpen() || hud.isHelpOpen();
 }
 
+function toggleInventory(): void {
+  const next = !inventoryPanel.isOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+    gemPanel.setOpen(false);
+  }
+  inventoryPanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function toggleGems(): void {
+  const next = !gemPanel.isOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+    inventoryPanel.setOpen(false);
+  }
+  gemPanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function togglePassiveTree(): void {
+  const next = !passiveTreePanel.isOpen();
+  if (next) {
+    inventoryPanel.setOpen(false);
+    gemPanel.setOpen(false);
+    hud.setHelpOpen(false);
+  }
+  passiveTreePanel.setOpen(next, state);
+  syncPauseState();
+}
+
+function toggleMinimap(): void {
+  minimap.toggleOverlay();
+  sound.play({ kind: 'uiClick' });
+}
+
+function toggleHelp(): void {
+  const next = !hud.isHelpOpen();
+  if (next) {
+    passiveTreePanel.setOpen(false);
+  }
+  hud.setHelpOpen(next);
+  syncPauseState();
+}
+
+function toggleMute(): void {
+  const muted = sound.toggleMute();
+  hud.setMuted(muted);
+  if (!muted) {
+    sound.unlock();
+    sound.play({ kind: 'uiClick' });
+  }
+}
+
 const hud = new HudView(
   hudRoot,
   {
@@ -82,54 +136,12 @@ const hud = new HudView(
       if (state.paused || state.player.dead) return;
       useFlask(state, kind);
     },
-    onToggleInventory: () => {
-      const next = !inventoryPanel.isOpen();
-      if (next) {
-        passiveTreePanel.setOpen(false);
-        gemPanel.setOpen(false);
-      }
-      inventoryPanel.setOpen(next, state);
-      syncPauseState();
-    },
-    onToggleGems: () => {
-      const next = !gemPanel.isOpen();
-      if (next) {
-        passiveTreePanel.setOpen(false);
-        inventoryPanel.setOpen(false);
-      }
-      gemPanel.setOpen(next, state);
-      syncPauseState();
-    },
-    onTogglePassiveTree: () => {
-      const next = !passiveTreePanel.isOpen();
-      if (next) {
-        inventoryPanel.setOpen(false);
-        gemPanel.setOpen(false);
-        hud.setHelpOpen(false);
-      }
-      passiveTreePanel.setOpen(next, state);
-      syncPauseState();
-    },
-    onToggleMinimap: () => {
-      minimap.toggleOverlay();
-      sound.play({ kind: 'uiClick' });
-    },
-    onToggleHelp: () => {
-      const next = !hud.isHelpOpen();
-      if (next) {
-        passiveTreePanel.setOpen(false);
-      }
-      hud.setHelpOpen(next);
-      syncPauseState();
-    },
-    onToggleMute: () => {
-      const muted = sound.toggleMute();
-      hud.setMuted(muted);
-      if (!muted) {
-        sound.unlock();
-        sound.play({ kind: 'uiClick' });
-      }
-    },
+    onToggleInventory: toggleInventory,
+    onToggleGems: toggleGems,
+    onTogglePassiveTree: togglePassiveTree,
+    onToggleMinimap: toggleMinimap,
+    onToggleHelp: toggleHelp,
+    onToggleMute: toggleMute,
     onRestart: () => {
       state = createInitialGameState();
       inventoryPanel.setOpen(false);
@@ -230,60 +242,32 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
 
   if (code === 'Tab') {
-    minimap.toggleOverlay();
-    sound.play({ kind: 'uiClick' });
+    toggleMinimap();
     return;
   }
 
   if (code === 'KeyI') {
-    const next = !inventoryPanel.isOpen();
-    if (next) {
-      passiveTreePanel.setOpen(false);
-      gemPanel.setOpen(false);
-    }
-    inventoryPanel.setOpen(next, state);
-    syncPauseState();
+    toggleInventory();
     return;
   }
 
   if (code === 'KeyK') {
-    const next = !gemPanel.isOpen();
-    if (next) {
-      passiveTreePanel.setOpen(false);
-      inventoryPanel.setOpen(false);
-    }
-    gemPanel.setOpen(next, state);
-    syncPauseState();
+    toggleGems();
     return;
   }
 
   if (code === 'KeyP' || code === 'KeyT') {
-    const next = !passiveTreePanel.isOpen();
-    if (next) {
-      inventoryPanel.setOpen(false);
-      gemPanel.setOpen(false);
-      hud.setHelpOpen(false);
-    }
-    passiveTreePanel.setOpen(next, state);
-    syncPauseState();
+    togglePassiveTree();
     return;
   }
 
   if (code === 'KeyH') {
-    const next = !hud.isHelpOpen();
-    if (next) passiveTreePanel.setOpen(false);
-    hud.setHelpOpen(next);
-    syncPauseState();
+    toggleHelp();
     return;
   }
 
   if (code === 'KeyM') {
-    const muted = sound.toggleMute();
-    hud.setMuted(muted);
-    if (!muted) {
-      sound.unlock();
-      sound.play({ kind: 'uiClick' });
-    }
+    toggleMute();
     return;
   }
 
